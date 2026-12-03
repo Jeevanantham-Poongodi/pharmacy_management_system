@@ -1,0 +1,6 @@
+[submodule "PMS-frontend"]
+	path = PMS-frontend
+	url = https://github.com/Jeevanantham-Poongodi/PMS-frontend.git
+[submodule "PMS-backend"]
+	path = PMS-backend
+	url = https://github.com/Jeevanantham-Poongodi/PMS-backend.git
