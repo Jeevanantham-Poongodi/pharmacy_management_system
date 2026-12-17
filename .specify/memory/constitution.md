@@ -204,7 +204,7 @@ roles, configuration and the audit trail.
   API contracts at the HTTP boundary (Principle XII). Synchronous calls are the default. An
   asynchronous mechanism (queue, events) is a technology change and needs an amendment.
 - The frontend MUST keep the same separation: API clients, state and business-free UI
-  components.
+  components, as set out in Principles XVI (state), XVII (UI) and XVIII (access control).
 
 **Rationale**: All five flows move the same stock. One shared ledger and allocation engine keeps
 stock consistent across them. Clear boundaries let several developers work in parallel without
@@ -215,6 +215,8 @@ breaking each other.
 - APIs MUST be REST over JSON, under `/api/v1`.
 - Every request and response MUST be validated with Pydantic models. Invalid input MUST be
   rejected with a 4xx response before any domain logic runs.
+- The backend Pydantic models and the frontend TypeScript interfaces MUST both match the
+  contract exactly (Principle XIX).
 - The OpenAPI contract in `specs/NNN-feature/contracts/` is the source of truth. It MUST be
   agreed before backend and frontend work on it starts. The running service MUST match it,
   checked by contract tests.
@@ -269,6 +271,82 @@ that implements it and the tests that prove it.
 
 **Rationale**: Inspectors and the drug committee need to see why the system behaves as it does.
 Traceability also shows the team what a change affects.
+
+### XV. Strict TypeScript, Zero `any`
+
+The frontend MUST be fully and explicitly typed.
+
+- Every tsconfig that covers application code MUST set `"strict": true`.
+- `any` MUST NOT appear anywhere in the frontend codebase: not as an explicit annotation, not as
+  `as any`, not as `any[]` or `Record<string, any>`, and not implied by `@ts-ignore` or
+  `@ts-expect-error` used to silence a type error.
+- Values of unknown shape (parsed JSON, errors, third-party data) MUST be typed `unknown` and
+  narrowed before use.
+- Every component prop, state value and API response MUST have an explicit, named type.
+
+**Rationale**: `any` switches the type checker off exactly where data crosses a boundary, which is
+where pharmacy data errors start.
+
+### XVI. State Separation
+
+Each kind of state has exactly one home.
+
+- Server data (anything fetched from the API) MUST NOT be stored in Zustand. It lives in the
+  data-fetching layer (hooks or component state). Adopting a server-cache library is a
+  technology change and needs an amendment.
+- Zustand MUST hold client/UI state only, for example the signed-in user's role and permissions
+  as returned by the backend, the current location, and UI toggles.
+- Filters, sorting, search and pagination MUST live in URL parameters, so a view survives a
+  reload and can be shared as a link.
+
+**Rationale**: Copying server data into a client store creates two sources of truth that drift
+apart; stock figures shown from a stale copy are unsafe.
+
+### XVII. Tailwind CSS + shadcn/ui Only
+
+- All UI MUST be built with Tailwind CSS utility classes and shadcn/ui components, or components
+  composed from them.
+- Other component or styling libraries (for example MUI, Ant Design, CSS-in-JS) MUST NOT be used.
+- Stylesheets MUST be limited to the Tailwind entry file and theme tokens; ad-hoc CSS files MUST
+  NOT be added.
+
+**Rationale**: One design system keeps screens consistent and keeps the bundle small.
+
+### XVIII. Centralized RBAC in the UI
+
+- Every protected route MUST pass through one central route guard that checks the user's
+  permissions before rendering.
+- Action buttons and controls MUST be rendered only when the user holds the permission for the
+  action. Checks MUST use permission codes, not role names.
+- Hiding in the UI is a convenience only. The backend MUST still authorise every request
+  (Principle V, Technology Constraints → Tenant isolation).
+
+**Rationale**: One guard is one place to review; scattered checks are where access bugs hide.
+
+### XIX. Contract-Matched Backend Mocks
+
+- FastAPI request and response models (Pydantic) MUST match the frontend TypeScript interfaces
+  exactly: field names, types, optionality and enum values, both mirrored from the OpenAPI
+  contract (Principle XII remains the source of truth).
+- While the Mock Phase is in effect (Technology Constraints → Mock Phase), the backend MUST hold
+  its data in in-memory data structures.
+- The mock MUST still honour the domain rules in behaviour: append-only ledger and audit lists,
+  all-or-nothing posting, FEFO order, segregation of duties by user identity, idempotency
+  semantics, and `hospital_id` on every record.
+
+**Rationale**: A mock that matches the contract and the rules lets the frontend be built and
+tested now, and lets persistence replace the mock later without changing the API.
+
+### XX. Verification Gate
+
+- A task MUST NOT be marked complete until `npx tsc -b --noEmit`, run in `PMS-frontend`, passes
+  with zero errors. (`-b` follows the tsconfig project references; plain `tsc --noEmit` checks no
+  files in this setup.)
+- The task's own tests and lint MUST also pass: ruff and pytest for the backend, oxlint and
+  Vitest for the frontend.
+
+**Rationale**: A type error found at the end of a feature is much more expensive than one found
+at the end of a task.
 
 ## Regulatory & Domain Constraints
 
@@ -360,16 +438,19 @@ Recording gaps and conflicts openly stops rules from being invented.
 - **Repositories**: three Git repositories, with matching feature branch names (`NNN-short-name`)
   in each:
   - root specs repo: `.specify/`, `.claude/`, `specs/`, `docs/`;
-  - **PMS-backend** (`backend/`);
-  - **PMS-frontend** (`frontend/`).
-- **Frontend**: React 19 + TypeScript (strict mode), built with Vite.
+  - **PMS-backend** (submodule folder `PMS-backend/`);
+  - **PMS-frontend** (submodule folder `PMS-frontend/`).
+- **Frontend**: React 19 + TypeScript (strict mode, Principle XV), built with Vite. UI with
+  Tailwind CSS + shadcn/ui (Principle XVII); client/UI state with Zustand (Principle XVI).
   - **Hosting is pending confirmation** (decision D-003). Vercel is a candidate, not a decision.
     The frontend host is decided separately from the backend's Docker/EC2 deployment.
   - On any host, the frontend MUST NOT hold privileged credentials, and MUST NOT persist patient
     data outside the approved data region, for example through server-side functions or caches.
 - **Backend**: Python 3.12, FastAPI, run in Docker. The image is built by GitHub Actions, stored
   in GHCR and deployed to AWS EC2. Moving to another AWS service or host is a technology change.
-- **Data, auth and files**: Supabase (PostgreSQL, Supabase Auth, Supabase Storage).
+- **Data, auth and files**: Supabase (PostgreSQL, Supabase Auth, Supabase Storage). During the
+  Mock Phase, Supabase data and Supabase Auth are on hold and a mock login is allowed (see Mock
+  Phase below).
   - Authentication uses Supabase Auth. The backend verifies the user's token on every request
     and enforces role × location access itself.
   - Schema changes MUST be versioned migration files in the backend repo. Manual schema changes
@@ -417,7 +498,7 @@ Recording gaps and conflicts openly stops rules from being invented.
   - **Logs** MUST NOT contain secrets, tokens or patient identifiers beyond pseudonymous IDs.
 - **Coding standards**:
   - Python: PEP 8, enforced with ruff (lint and format); type hints on all public functions.
-  - TypeScript: strict mode, linted with oxlint; no `any` without a comment explaining why.
+  - TypeScript: strict mode, linted with oxlint; no `any` at all (Principle XV).
   - Names follow each language's convention. Domain terms (GRN, indent, FEFO, NDPS) MUST match
     the flow diagram's wording.
 - **Testing**:
@@ -427,6 +508,31 @@ Recording gaps and conflicts openly stops rules from being invented.
 - **Technology changes**: adding or replacing a language, framework, hosting provider, database,
   auth provider, messaging mechanism or test framework requires a constitution amendment (see
   Governance).
+- **Mock Phase** (in effect from v2.0.0 until a later amendment introduces persistence):
+  - The backend holds all data in in-memory data structures (Principle XIX). Data is lost on
+    restart, and no real patient data may be used.
+  - These rules are **on hold** while the Mock Phase is in effect, and apply again when it ends:
+    - database-level enforcement of append-only ledger, register and audit rows (Principles II,
+      VI, VII); the mock enforces append-only in code instead;
+    - database transactions and row locks (Principle XIII); the mock uses an in-memory lock and
+      applies a change only when every part of it succeeds;
+    - the database uniqueness constraint backing idempotency keys (Principle XII); the mock keeps
+      the same idempotency behaviour in memory;
+    - Row Level Security, the "table without RLS fails CI" rule, and the service-role key rules;
+    - versioned database migrations;
+    - integration tests against the real persistence layer (Principle IX); they run against the
+      in-memory store instead.
+  - **Supabase Auth is on hold.** A mock login with a role switcher is allowed instead:
+    - the switcher selects one of a seeded set of in-memory mock users, each with fixed roles and
+      permissions, so segregation-of-duties checks by user identity (Principle V) stay
+      meaningful;
+    - the backend MUST still identify the user on every request (by a mock session or user
+      identifier) and authorise the request itself (Principles V and XVIII);
+    - the current mock user MAY be held in Zustand (Principle XVI);
+    - the mock login and role switcher MUST NOT be deployed to any shared or production
+      environment, and MUST be removed by the amendment that ends the Mock Phase.
+  - The production go-live gate (Development Workflow & Quality Gates) still applies; production
+    go-live cannot happen during the Mock Phase.
 
 **Rationale**: Routing every write through one backend keeps Principles II, V, VI, VII and XIII
 enforceable in one place. RLS limits the damage if a key leaks or a policy is missed. Keeping
@@ -443,7 +549,7 @@ the region as configuration lets it be corrected without code changes once it is
   decisions it relies on. Plans MUST map each implemented branch to its tests (Principle IX),
   written in the mandated tools: pytest, Vitest + React Testing Library, and Playwright. Each
   end-to-end path through a flow MUST have a Playwright test.
-- The plan's **Constitution Check** gate MUST evaluate Principles I–XIV, the Business-Process
+- The plan's **Constitution Check** gate MUST evaluate Principles I–XX, the Business-Process
   Reference and the Technology Constraints explicitly. Any deviation MUST be recorded in the
   plan's Complexity Tracking with a justification and an approver.
 - Specs and plans are reviewed as pull requests in the root repo and need the project owner's
@@ -454,14 +560,23 @@ the region as configuration lets it be corrected without code changes once it is
   - the frontend reads no Supabase tables, views, RPC functions or storage (Supabase Auth only),
   - business rules sit in the domain layer,
   - posting endpoints require an idempotency key and run in one transaction,
-  - every new table has RLS enabled and a `hospital_id`,
+  - every new table has RLS enabled and a `hospital_id` (RLS on hold during the Mock Phase;
+    `hospital_id` still required on every mock record),
   - hospital scope comes from the authenticated user, not from the client,
   - no thresholds are hard-coded,
   - SoD checks compare user identity,
   - audit entries are written for new actions,
-  - patient fields are role-restricted, and logs hold no secrets or patient identifiers.
-- CI MUST block merges when tests fail, lint fails, a contract test fails, ledger/audit
-  immutability tests fail, a required negative test is missing, or a table lacks RLS.
+  - patient fields are role-restricted, and logs hold no secrets or patient identifiers,
+  - the frontend contains no `any` (Principle XV),
+  - no server data is stored in Zustand, and filters, sorting and pagination live in the URL
+    (Principle XVI),
+  - UI uses only Tailwind CSS and shadcn/ui (Principle XVII),
+  - every protected route is behind the central route guard and every action control is
+    permission-gated (Principle XVIII),
+  - Pydantic models match the frontend TypeScript interfaces and the contract (Principle XIX).
+- CI MUST block merges when tests fail, lint fails, `npx tsc -b --noEmit` fails (Principle XX), a
+  contract test fails, ledger/audit immutability tests fail, a required negative test is missing,
+  or a table lacks RLS (the RLS check is on hold during the Mock Phase).
 - **Decisions**: project decisions and their status are recorded in `docs/decisions.md`. A
   decision marked pending MUST NOT be described as confirmed in any spec, plan or document.
 - **Production go-live gate**: production go-live MUST NOT happen while any of these are open:
@@ -491,4 +606,4 @@ the region as configuration lets it be corrected without code changes once it is
 - **Compliance review**: every plan and pull request MUST verify compliance with this
   constitution.
 
-**Version**: 1.0.0 (draft, not ratified) | **Ratified**: pending | **Last Amended**: 2026-10-22
+**Version**: 2.0.0 (draft, not ratified) | **Ratified**: pending | **Last Amended**: 2026-12-17
