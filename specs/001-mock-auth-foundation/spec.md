@@ -134,8 +134,9 @@ error screen.
 4. **Given** a page that fails while loading or showing, **When** the failure happens, **Then** an
    error screen with a short message and a Retry action replaces the content area only, and the
    person can still use the sidebar and header.
-5. **Given** a narrow screen, **When** the layout is shown, **Then** the sidebar can be collapsed
-   and expanded, and that choice is remembered while the person stays signed in.
+5. **Given** a screen narrower than 768 pixels, **When** the person signs in, **Then** the sidebar
+   starts collapsed so the page content is readable, the person can expand and collapse it, and
+   that choice is remembered while they stay signed in.
 
 ---
 
@@ -185,14 +186,25 @@ the button updates.
 
 ## Requirements *(mandatory)*
 
+### Flow and Decision Traceability
+
+- **Approved decision**: this feature is in scope because of decision D-019 in
+  `docs/decisions.md`, not because of the flow diagram.
+- **Diagram nodes implemented**: none. The Indents and Dispensing pages and their action buttons
+  are placeholders for later features (Flow 2, ward indent, and Flow 3, patient dispensing). No
+  branch of a flow is decided here, so there is no branch-to-test map; the plan maps every
+  requirement to its tests instead.
+- **Other decisions relied on**: D-001 (the browser reaches application data only through the
+  backend), D-006 (one hospital, scoped by `hospital_id`), D-008 (matching feature branches in
+  the three repositories) and D-010 (the diagram is the only business-process reference).
+
 ### Functional Requirements
 
 **Mock users and locations (seeded, held in memory)**
 
 - **FR-001**: The system MUST provide a fixed, seeded set of mock users. Each mock user MUST have
   a unique identifier, a display name, one or more role names, a set of permission codes, a
-  `hospital_id`, and a non-empty list of allowed locations (except the no-permission user, who has
-  one location).
+  `hospital_id`, and a non-empty list of allowed locations.
 - **FR-002**: The seeded set MUST match the Mock User Matrix below, including one user with no
   permissions.
 - **FR-003**: The system MUST provide a fixed, seeded set of locations, each with an identifier, a
@@ -245,7 +257,8 @@ the button updates.
   a Retry action, while the sidebar and header stay usable. Internal error details MUST NOT be
   shown.
 - **FR-020**: The sidebar MUST be collapsible, and the collapsed or expanded choice MUST be kept
-  while the person stays signed in.
+  while the person stays signed in. On screens narrower than 768 pixels it MUST start collapsed
+  after sign-in; on wider screens it MUST start expanded.
 
 **Permission-gated actions**
 
@@ -275,9 +288,10 @@ the button updates.
   production configuration, and the backend MUST refuse mock identities when running with
   production configuration (Constitution, Mock Phase).
 - **FR-029**: Session state kept in the browser MUST be limited to the current user's identity,
-  roles, permission codes, current location and UI preferences (such as the sidebar state). Data
-  lists fetched from the backend (such as the mock user list) MUST NOT be kept in that session
-  state (Principle XVI).
+  roles, permission codes, current location, UI preferences (such as the sidebar state) and the
+  reason for the last sign-out. Data lists fetched from the backend (the mock user list, the
+  location list and the current user's allowed locations) MUST NOT be kept in that session state
+  (Principle XVI).
 - **FR-030**: The frontend MUST pass the project type-check gate with zero errors and contain no
   untyped values (Principles XV and XX).
 - **FR-031**: The shared layout and screens MUST use only the project's mandated UI toolkit; the
@@ -352,5 +366,7 @@ Theatre (ward).
   specs.
 - Segregation-of-duties rules (Principle V) apply when real approvals exist; this feature only
   ensures each mock user has a distinct identity so those rules can be enforced later.
+- Mock sign-ins and user switches are not audited. This is an approved exception for fictional
+  users in the Mock Phase, recorded in the plan's Complexity Tracking.
 - Out of scope: real pharmacy workflows, data persistence, user administration, audit trail
   entries, and multi-hospital support.

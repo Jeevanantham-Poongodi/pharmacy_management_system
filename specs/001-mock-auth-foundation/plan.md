@@ -43,14 +43,16 @@ Zustand; only Tailwind + shadcn/ui; mock sign-in unreachable in production
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-Result before Phase 0: **PASS**. Result after Phase 1 design: **PASS** (no change).
+Result before Phase 0 and after Phase 1 design: **PASS**, with the approved exceptions in Complexity
+Tracking. Corrected on 2026-12-24 after `/speckit-analyze`: the rows for VII, XVI, tenant isolation,
+CI, branches and scope were wrong or missing.
 
 | Item | Status | How this feature complies |
 | --- | --- | --- |
 | I–IV Batch, ledger, quarantine, FEFO | N/A | No stock in this feature |
 | V Segregation of duties | Pass | Every mock user has a distinct identity; permission checks run in the backend (`require_permission`) |
 | VI NDPS | N/A | No controlled-drug actions |
-| VII Audit trail | N/A | No action changes data; placeholder actions return `not_implemented` |
+| VII Audit trail | Exception | Mock sign-ins are login-sensitive actions but are not audited; approved in Complexity Tracking. Placeholder actions change no data |
 | VIII Configuration | Pass | No business thresholds |
 | IX Test-first | Pass | Tests written first; negative tests for each MUST NOT (401, 403, hidden actions, prod refusal); contract test `tests/test_contract.py` |
 | X Patient data | N/A | No patient data; mock users are fictional |
@@ -59,14 +61,19 @@ Result before Phase 0: **PASS**. Result after Phase 1 design: **PASS** (no chang
 | XIII Errors | Pass | Errors use the envelope with request ID; frontend error boundary shows no internal details |
 | XIV Traceability | Pass | FR → module/test map below |
 | XV Strict TS | Pass | `strict: true`; oxlint `typescript/no-explicit-any` and `typescript/ban-ts-comment` as errors; `tests/` type-checked via `tsconfig.test.json` |
-| XVI State separation | Pass | Zustand holds session identity, permissions, location and UI state; mock user and location lists live in `useApiQuery`; nothing else is persisted |
+| XVI State separation | Pass | Zustand holds the user's identity, roles, permissions, location id and UI state. The mock user list, the location list and the user's allowed locations live in `useApiQuery` |
 | XVII Tailwind + shadcn/ui | Pass | MUI, Ant Design and Emotion removed |
 | XVIII Central RBAC | Pass | One `ProtectedRoute`, one route table, `PermissionGate` for actions; permission codes only |
-| XIX Contract-matched mocks | Pass | Pydantic and TS types mirror `contracts/openapi.yaml` with snake_case fields; checked by `test_contract.py` and `tests/contractTypes.test.ts` |
+| XIX Contract-matched mocks | Pass | Pydantic and TS types mirror `contracts/openapi.yaml` with snake_case fields; checked by `test_contract.py` (never skipped in CI) and `tests/contractTypes.test.ts` |
 | XX Verification gate | Pass | `npx tsc -b --noEmit` is part of every task's definition of done |
-| Mock Phase | Pass | Supabase Auth on hold; mock identity via header; frontend gate by Vite mode, backend gate by `APP_ENV` |
+| Mock Phase | Pass, one exception | Supabase Auth on hold; mock identity via header; frontend gate by Vite mode, backend gate by `APP_ENV`, set to `production` in `docker-compose.prod.yml`. The health check still contacts the database; see Complexity Tracking |
+| Tenant isolation | Exception | Hospital scope comes from the seeded user and no endpoint accepts a hospital id. The cross-hospital negative test is postponed; see Complexity Tracking |
+| Secrets | Pass | `PMS-frontend/.env` is untracked and ignored (T014, decision D-016). The rest of D-016 stays open and blocks production go-live |
+| Scope and flow references | Pass | In scope by decision D-019; implements no diagram node (spec, Flow and Decision Traceability) |
+| Feature branches | Pass | `001-mock-auth-foundation` in all three repositories (T001, decision D-008) |
+| CI gates | Pass | A CI workflow in each submodule (T015, T016), required for merging (T067) |
 | Technology changes | Pass | Tailwind, shadcn/ui and Zustand are adopted by Constitution v2.0.0; no other new technology |
-| Testing tools (Playwright) | Deviation | See Complexity Tracking |
+| Testing tools (Playwright) | Exception | See Complexity Tracking |
 
 ## Project Structure
 
@@ -91,6 +98,9 @@ specs/001-mock-auth-foundation/
 
 ```text
 PMS-backend/
+├── .github/workflows/
+│   ├── ci.yml                 # new: ruff + pytest, with the contract checked out
+│   └── deploy.yml             # main only; runs only after ci.yml passes
 ├── app/
 │   ├── core/
 │   │   ├── config.py          # + app_env, mock_auth_enabled
@@ -112,9 +122,12 @@ PMS-backend/
 │   ├── test_session_routes.py # mock lists, session payloads
 │   └── test_contract.py       # app.openapi() vs contracts/openapi.yaml
 ├── .env.example               # + APP_ENV=development
+├── docker-compose.prod.yml    # + APP_ENV: production
 └── requirements-dev.txt       # + PyYAML
 
 PMS-frontend/
+├── .github/workflows/ci.yml   new: tsc, oxlint, Vitest, build
+├── .gitignore            + .env, .env.*, !.env.example (and .env is untracked)
 ├── src/
 │   ├── types/            auth.ts, api.ts
 │   ├── config/           mockPhase.ts
@@ -135,7 +148,8 @@ PMS-frontend/
 │   ├── main.tsx          RouterProvider + Toaster
 │   └── index.css         Tailwind entry + theme tokens
 ├── tests/                authStore, permissions, protectedRoute, permissionGate, sidebar,
-│                         userSwitch, login, errorBoundary, client, baseUrl, contractTypes
+│                         userSwitch, login, errorBoundary, client, baseUrl, useApiQuery,
+│                         contractTypes
 ├── components.json       shadcn config
 ├── tsconfig.test.json    new; referenced from tsconfig.json
 ├── .oxlintrc.json        + no-explicit-any, ban-ts-comment
@@ -173,17 +187,22 @@ its route → core layering and adds `app/mock/` for seed data. The frontend is 
 ### Frontend
 
 - **`useAuthStore`** (Zustand `persist`, `sessionStorage`, key `pms-auth`):
-  - state: `currentUser: Session | null`, `permissions: PermissionCode[]`,
-    `locationId: string | null`, `sidebarCollapsed: boolean`, `signOutReason: 'expired' | null`;
+  - state: `currentUser: CurrentUser | null` (only `id`, `display_name` and `roles`),
+    `permissions: PermissionCode[]`, `locationId: string | null`, `sidebarCollapsed: boolean`,
+    `signOutReason: 'expired' | null`;
   - actions: `signIn(session, locationId)`, `switchUser(session)` (keeps the location when the
-    new user is allowed it, else their first allowed location), `setLocation(id)` (ignored if
-    not allowed), `signOut(reason?)`, `toggleSidebar()`;
+    new user is allowed it, else their first allowed location), `setLocation(id, allowedIds)`
+    (ignored if not allowed), `signOut(reason?)`, `toggleSidebar()`;
+  - `signIn` and `switchUser` read the session they are given and keep only the fields above. The
+    allowed locations are used to choose `locationId` and are not stored (Principle XVI);
   - `partialize` persists exactly these state keys; no lists.
 - **API client** (`api/client.ts`): `createApiClient(baseUrl, getHeaders, onUnauthorized)`.
   `getHeaders` returns `{ 'X-Mock-User-Id': id }` when signed in; any 401 calls
   `signOut('expired')`.
-- **`useApiQuery<T>(load)`**: returns `{ status: 'loading' | 'error' | 'success', data, error,
-  reload }`. Server data never leaves this hook's state.
+- **`useApiQuery<T>(key, load)`**: returns `{ status: 'loading' | 'error' | 'success', data, error,
+  reload }`. It loads again when `key` changes and ignores answers for an older key, so a slow
+  answer for the previous user is never shown. Server data stays in this hook's state and is passed
+  down as props.
 - **Route table** (`routes/routeConfig.ts`): one `readonly` array of `{ path, label, permission,
   Component, nav }`, with `Component` loaded by `React.lazy`. It drives the routes, the sidebar
   order and `firstPermittedPath(permissions)`. See [contracts/ui-routes.md](contracts/ui-routes.md).
@@ -198,13 +217,20 @@ its route → core layering and adds `app/mock/` for seed data. The frontend is 
 - **`PermissionGate`**: renders children only if the permission is held; renders nothing
   otherwise.
 - **`AppLayout`**: sidebar + header + `<Suspense fallback={<RouteLoading />}><Outlet /></Suspense>`.
+  It loads `/session` with `useApiQuery`, keyed by the current user's id, and passes the allowed
+  locations to the header. This one query also re-checks a saved session (see below).
+- **`LocationSwitcher`**: receives the allowed locations as a prop, shows the current one's name
+  (a skeleton while loading) and calls `setLocation(id, allowedIds)`.
+- **`Sidebar`**: starts collapsed after sign-in on screens narrower than 768 px and expanded on
+  wider ones; `toggleSidebar` changes it, and the choice is kept while signed in (FR-020).
 - **`UserSwitcher`**: fetches `/session` for the chosen user, calls `switchUser`, then
   navigates to `firstPermittedPath` (or `/no-access`) if the current path is no longer permitted.
 - **Sign-in**: `LoginPage` loads users and locations with `useApiQuery`; on submit it fetches
   `/session` for the chosen id, calls `signIn`, and navigates to `state.from` when permitted,
   else `firstPermittedPath`, else `/no-access`.
-- **Session check on start**: when a session is persisted, `AppLayout` calls `/session` once; a
-  401 signs out with the "expired" notice.
+- **Session check on start**: for a saved session, the `/session` query in `AppLayout` confirms the
+  user. On success it calls `switchUser(session)`, which refreshes the permissions and replaces a
+  location that is no longer allowed; a 401 signs out with the "expired" notice.
 - **Production gate** (`config/mockPhase.ts`): `MOCK_AUTH_ENABLED = import.meta.env.MODE !==
   'production'`. Vite replaces the expression at build time, so the login code is dropped from
   production bundles. The header name and `getHeaders` logic sit behind the same constant, so
@@ -224,20 +250,38 @@ its route → core layering and adds `app/mock/` for seed data. The frontend is 
 - `@/*` alias in `tsconfig.app.json`, `tsconfig.test.json` and `vite.config.ts` (shadcn
   convention).
 
+### Continuous integration
+
+- **`PMS-frontend/.github/workflows/ci.yml`**: on every pull request and on pushes to `main`, runs
+  `npm ci`, `npx tsc -b --noEmit`, `npm run lint`, `npm test` and `npm run build` on Node 24.
+- **`PMS-backend/.github/workflows/ci.yml`**: on every pull request and when called by the deploy
+  workflow, runs `ruff check .`, `ruff format --check .` and `pytest` on Python 3.12, without a
+  database.
+  - It checks out the root repository first and the backend into `PMS-backend/` inside it, so
+    `tests/test_contract.py` finds `specs/`. It uses the root branch with the same name when there
+    is one (D-008), otherwise `main`.
+  - When the `CI` environment variable is set, a missing contract file fails the test instead of
+    skipping it.
+- **`PMS-backend/.github/workflows/deploy.yml`**: still starts on pushes to `main` or by hand. It
+  first calls `ci.yml`, `build` needs that job, `deploy` needs `build`, and both run only when the
+  ref is `refs/heads/main`, so a manual run from another branch deploys nothing.
+- **Blocking merges**: workflow files alone cannot do this. Branch protection on `main` must
+  require the CI checks; the project owner sets it in GitHub (T067).
+
 ## Requirement Traceability
 
 | Requirements | Implemented in | Tested by |
 | --- | --- | --- |
 | FR-001–005 | `app/mock/seed.py` | `test_session_routes.py`, `test_mock_auth.py` |
-| FR-006–010 | `LoginPage`, `UserSwitcher`, `LocationSwitcher`, `authStore` | `login`, `userSwitch`, `authStore` tests |
+| FR-006–010 | `LoginPage`, `UserSwitcher`, `LocationSwitcher`, `AppLayout`, `authStore` | `login`, `userSwitch`, `authStore` tests |
 | FR-011–014 | `routeConfig`, `router`, `ProtectedRoute`, `AccessDeniedPage` | `protectedRoute` test |
 | FR-015 | `app/core/auth.py` | `test_mock_auth.py` |
 | FR-016–020 | `AppLayout`, `Sidebar`, `Header`, `RouteLoading`, `RouteErrorBoundary` | `sidebar`, `errorBoundary` tests |
 | FR-021–023 | `PermissionGate`, placeholder pages | `permissionGate`, `userSwitch` tests |
 | FR-024–026 | `mock_routes.py`, `session_routes.py` | `test_session_routes.py`, `test_mock_auth.py` |
 | FR-027 | `schemas.py`, `types/auth.ts` | `test_contract.py`, `contractTypes` test |
-| FR-028 | `config/mockPhase.ts`, `config.py` | production tests in `test_mock_auth.py`; `npm run build` then search `dist/` |
-| FR-029 | `authStore` `partialize` | `authStore` test |
+| FR-028 | `config/mockPhase.ts`, `config.py`, `docker-compose.prod.yml` | production tests in `test_mock_auth.py`; `npm run build` then search `dist/` |
+| FR-029 | `authStore` state and `partialize`, `useApiQuery` | `authStore`, `useApiQuery` tests |
 | FR-030 | whole frontend | `npx tsc -b --noEmit`, `npm run lint` |
 | FR-031 | `package.json`, components | dependency check in quickstart |
 | FR-032 | `routes.py` | `test_health.py` |
@@ -247,3 +291,6 @@ its route → core layering and adds `app/mock/` for seed data. The frontend is 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 | --- | --- | --- |
 | No Playwright test (Constitution: end-to-end flows use Playwright) | This feature has no pharmacy flow; sign-in, switching and the guard are covered by React Testing Library and pytest. Playwright is added with the first flow feature. Approved by the project owner during planning (2026-12-23). | Installing Playwright and browsers now adds a large download and a two-server CI setup to test only the shell. |
+| Mock sign-ins and user switches are not audited (Principle VII: login-sensitive actions; Principle XIX: the mock honours audit lists) | The mock users are fictional, no action changes data, and there is no real sign-in to account for. Approved by the project owner for the Mock Phase only (2026-12-24). The amendment that brings back real sign-in must bring sign-in auditing with it. | An in-memory audit list would be lost on every restart, so it would prove nothing to an auditor. |
+| `GET /api/v1/health` still contacts the Supabase database (Mock Phase: Supabase data on hold) | FR-032 keeps the health check unchanged. It only runs `select 1` and reads no application data. Without `DATABASE_URL` it reports `not_configured`, and nothing else in this feature needs a database. Approved by the project owner (2026-12-24). | Removing the check would change an endpoint that Docker and the deployment already use, and it would have to be added back after the Mock Phase. |
+| No cross-hospital negative test (Tenant isolation: every hospital-scoped endpoint needs one) | Only one hospital is seeded (D-006), so there is no other hospital's data to refuse. Hospital scope comes from the seeded user, and no endpoint accepts a hospital id. Approved by the project owner (2026-12-24). The first feature with hospital data adds a second test hospital and this test. | A second fictional hospital now would add seed data and rules that no endpoint uses. |

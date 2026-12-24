@@ -37,6 +37,7 @@ confirmed until its status here changes.
 | D-015 | Backup and recovery targets | **Pending confirmation** | Production go-live |
 | D-016 | Supabase configuration committed in the public frontend repo | **Pending confirmation** | Production go-live |
 | D-017 | Opening stock enters through an opening-stock document | Approved | — |
+| D-019 | Feature 001: Mock Auth & Frontend Foundation | Approved | — |
 
 ## D-001: Browser data access goes only through FastAPI
 
@@ -247,7 +248,12 @@ confirmed until its status here changes.
   access the database is decided in the Feature 001 plan (constitution, Tenant isolation).
 - **Options to decide**: confirm RLS is enabled on every table now; stop tracking `.env` and add a
   `.env.example`; rotate the project's API keys; decide whether to rewrite git history.
-- **No changes have been made.** `.env` files are not to be changed without approval.
+- **Update, 2026-12-24** (project owner): approved to stop tracking `PMS-frontend/.env` and to
+  ignore `.env` files there, keeping `.env.example`. This is task T014 of feature 001.
+  - The values stay in the git history, so untracking does not remove the exposure.
+  - Still open: confirm RLS on every table, rotate the keys, and decide whether to rewrite
+    history.
+- `.env` files are not to be changed without approval.
 
 ## D-017: Opening stock enters through an opening-stock document
 
@@ -258,3 +264,23 @@ confirmed until its status here changes.
 - **Decision**: an authorised user posts a one-time opening-stock document per location (item,
   batch, expiry, quantity). It is approved by a different user and audited like any other
   posting.
+
+## D-019: Feature 001: Mock Auth & Frontend Foundation
+
+- **Status**: Approved
+- **Decided by**: project owner, 2026-12-24
+- **Context**: the project is being rebuilt from a clean start under constitution v2.0.0. The
+  constitution requires each feature to trace to a flow of the diagram or to an approved decision.
+  Sign-in, access control and the app layout are not shown in the diagram, but every flow needs
+  them.
+- **Decision**: feature 001 (`001-mock-auth-foundation`) delivers the shared foundation: mock
+  sign-in with a user switcher, access control by permission code in the UI and the backend, the
+  shared layout, and an in-memory mock identity layer.
+- **Limits**:
+  - It implements no node of the flow diagram. Its flow pages and action buttons are placeholders
+    without business rules, and the diagram stays the only business-process source (D-010).
+  - It is limited to the Mock Phase. The mock sign-in is never available in a shared or production
+    environment.
+- **Recorded in**: `specs/001-mock-auth-foundation/spec.md`, Flow and Decision Traceability.
+- **Note on numbering**: D-018 is not reused. It was the demo-scope decision on the earlier
+  branches `002-flow-pages` to `004-presentation-ready`, which are not part of this rebuild.

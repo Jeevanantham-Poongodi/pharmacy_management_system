@@ -75,17 +75,30 @@ Mock users (all `hospital_id = 1`):
 
 ## Client-only state (frontend, not in the contract)
 
+### CurrentUser
+
+The part of a `/session` response that the browser remembers.
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `id` | string | The `MockUser.id`; sent as `X-Mock-User-Id` |
+| `display_name` | string | Shown in the header |
+| `roles` | RoleName[] | Shown in the header; never used for access |
+
 ### AuthState (Zustand, persisted to sessionStorage)
 
 | Field | Type | Rules |
 | --- | --- | --- |
-| `currentUser` | Session \| null | Set only from a `/session` response |
-| `permissions` | PermissionCode[] | Copy of `currentUser.user.permissions`; empty when signed out |
-| `locationId` | string \| null | Must be in `currentUser.user.location_ids` |
-| `sidebarCollapsed` | boolean | UI preference |
+| `currentUser` | CurrentUser \| null | Set only from a `/session` response |
+| `permissions` | PermissionCode[] | Copy of the session's `user.permissions`; empty when signed out |
+| `locationId` | string \| null | Must be one of the user's allowed locations when it is set |
+| `sidebarCollapsed` | boolean | UI preference; starts `true` below 768 px, otherwise `false` |
 | `signOutReason` | `'expired'` \| null | Set when a 401 ends the session; cleared on sign-in |
 
-No other keys are persisted; the mock user and location lists are never stored here.
+No other keys are persisted. The mock user list, the location list and the current user's allowed
+locations are server data: they stay in `useApiQuery` and are never stored here (Principle XVI,
+FR-029). Store actions receive the allowed locations as an argument, use them to check or choose
+`locationId`, and do not keep them.
 
 ### NavigationItem (route table entry)
 
@@ -102,7 +115,7 @@ No other keys are persisted; the mock user and location lists are never stored h
 ```text
 signed out ──signIn(session, location)──► signed in
 signed in ──switchUser(session)──► signed in (new user; location kept if allowed, else first allowed)
-signed in ──setLocation(id ∈ allowed)──► signed in (new location)
+signed in ──setLocation(id, allowed ids)──► signed in (new location; ignored if id is not allowed)
 signed in ──signOut()──► signed out (signOutReason = null)
 signed in ──any 401 from the backend──► signed out (signOutReason = 'expired')
 ```
