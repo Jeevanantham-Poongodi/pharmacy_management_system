@@ -1,0 +1,238 @@
+openapi: 3.1.0
+info:
+  title: PMS API — Mock Auth & Session (feature 001)
+  version: 0.1.0
+  description: >
+    Mock Phase contract. Every operation except health and the mock lists requires the
+    X-Mock-User-Id header. Refused when the backend runs with APP_ENV=production.
+servers:
+  - url: http://localhost:8000
+security:
+  - MockUser: []
+
+paths:
+  /api/v1/health:
+    get:
+      operationId: health
+      tags: [system]
+      security: []
+      responses:
+        "200":
+          description: API and database status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+
+  /api/v1/mock/users:
+    get:
+      operationId: listMockUsers
+      tags: [mock]
+      security: []
+      responses:
+        "200":
+          description: All seeded mock users
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/MockUser" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v1/mock/locations:
+    get:
+      operationId: listMockLocations
+      tags: [mock]
+      security: []
+      responses:
+        "200":
+          description: All seeded locations
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Location" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v1/session:
+    get:
+      operationId: getSession
+      tags: [session]
+      responses:
+        "200":
+          description: The identified user and their allowed locations
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /api/v1/actions/indent-approve:
+    post:
+      operationId: approveIndentPlaceholder
+      tags: [actions]
+      description: Requires `indent.approve`. Changes no data.
+      responses:
+        "200":
+          description: Placeholder result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActionResult" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/actions/dispense-stock:
+    post:
+      operationId: dispenseStockPlaceholder
+      tags: [actions]
+      description: Requires `dispense.post`. Changes no data.
+      responses:
+        "200":
+          description: Placeholder result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActionResult" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/actions/manage-users:
+    post:
+      operationId: manageUsersPlaceholder
+      tags: [actions]
+      description: Requires `users.manage`. Changes no data.
+      responses:
+        "200":
+          description: Placeholder result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActionResult" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+components:
+  securitySchemes:
+    MockUser:
+      type: apiKey
+      in: header
+      name: X-Mock-User-Id
+      description: Id of a seeded mock user. Mock Phase only.
+
+  responses:
+    Unauthenticated:
+      description: >
+        Missing or unknown mock user (code UNAUTHENTICATED), or mock auth disabled in production
+        (code MOCK_AUTH_DISABLED).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    Forbidden:
+      description: The user lacks the required permission (code FORBIDDEN).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    NotFound:
+      description: Mock lists are not available in production (code NOT_FOUND).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  schemas:
+    PermissionCode:
+      type: string
+      enum:
+        - dashboard.view
+        - stock.view
+        - indent.view
+        - indent.approve
+        - dispense.view
+        - dispense.post
+        - users.manage
+
+    RoleName:
+      type: string
+      enum: [admin, pharmacist, store_keeper, ward_nurse, hod, guest]
+
+    LocationKind:
+      type: string
+      enum: [store, pharmacy, ward]
+
+    Health:
+      type: object
+      required: [status, database]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        database:
+          type: string
+          enum: [ok, unreachable, not_configured]
+
+    Location:
+      type: object
+      required: [id, name, kind, hospital_id]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { $ref: "#/components/schemas/LocationKind" }
+        hospital_id: { type: integer }
+
+    MockUser:
+      type: object
+      required: [id, display_name, roles, permissions, hospital_id, location_ids]
+      properties:
+        id: { type: string }
+        display_name: { type: string }
+        roles:
+          type: array
+          items: { $ref: "#/components/schemas/RoleName" }
+        permissions:
+          type: array
+          items: { $ref: "#/components/schemas/PermissionCode" }
+        hospital_id: { type: integer }
+        location_ids:
+          type: array
+          items: { type: string }
+
+    Session:
+      type: object
+      required: [user, locations]
+      properties:
+        user: { $ref: "#/components/schemas/MockUser" }
+        locations:
+          type: array
+          items: { $ref: "#/components/schemas/Location" }
+      example:
+        user:
+          id: user-suresh
+          display_name: Dr. Suresh (HOD)
+          roles: [hod]
+          permissions: [dashboard.view, indent.view, indent.approve]
+          hospital_id: 1
+          location_ids: [loc-ward-3]
+        locations:
+          - id: loc-ward-3
+            name: Ward 3 (General Medicine)
+            kind: ward
+            hospital_id: 1
+
+    ActionResult:
+      type: object
+      required: [action, status, message]
+      properties:
+        action: { type: string }
+        status:
+          type: string
+          enum: [not_implemented]
+        message: { type: string }
+
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details, request_id]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: {}
+            request_id:
+              type: [string, "null"]
