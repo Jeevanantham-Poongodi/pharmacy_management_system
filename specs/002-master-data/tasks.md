@@ -19,8 +19,8 @@ Phases B and C, tasks are grouped by user story, in the spec's priority order.
 | Phase | Repository | Branch | Merges |
 | --- | --- | --- | --- |
 | A Contract | `pharmacy_management_system` (root) | `002-master-data-contract` | First |
-| B Backend | `PMS-backend` | `002-master-data-api` | Second |
-| C Frontend | `PMS-frontend` | `002-master-data-web` | Third |
+| B Backend | `PMS-backend` | `002-master-data-api` | Second, after the release check |
+| C Frontend | `PMS-frontend` | `002-master-data-web` | Third, straight after B |
 
 ## Format: `[ID] [P?] [Story] [Tag] Description`
 
@@ -50,7 +50,7 @@ root repository's `main`, so this merges first.
 
 - [X] T001 Remove the temporary review comment (`<!-- Sync Impact Report … -->`) from the top of `.specify/memory/constitution.md`, and change nothing else in it
 - [X] T002 [P] Validate `specs/002-master-data/contracts/openapi.yaml` with `openapi-spec-validator`, and check the rules the owner set
-  - 35 operations; none is DELETE or PUT
+  - 32 operations; none is DELETE or PUT
   - PATCH exists for `/items/{item_id}`, `/vendors/{vendor_id}`, `/rate-contracts/{contract_id}`, `/locations/{location_id}`, `/locations/{location_id}/reorder-params` and `/role-assignments/{assignment_id}`
   - Every error response is `application/problem+json` with the schema `Problem`
 - [X] T003 Commit the documents on `002-master-data-contract`: `.specify/memory/constitution.md`, `docs/decisions.md`, `docs/decisions/ADR-003-approver-level-and-value-bands.md`, `docs/decisions/ADR-007-derived-controlled-flag.md`, `docs/pms-ui-handoff.md` and `specs/002-master-data/`
@@ -59,7 +59,7 @@ root repository's `main`, so this merges first.
   - Check the staged list: it holds no `.env`, no key and no copy of the Operations Manual
 - [ ] T004 (Owner) Push `002-master-data-contract`, open the pull request and merge it to `main` of the root repository. Confirm that `specs/002-master-data/contracts/openapi.yaml` is on `main`
 
-**Checkpoint A**: The contract is on `main`. Phase B may start once Gate A below is also met.
+**Checkpoint A**: The contract is on `main`. Phase B may start.
 
 ---
 
@@ -67,14 +67,14 @@ root repository's `main`, so this merges first.
 
 > ### ⛔ Prerequisite: feature 001
 >
-> **Do not start this phase until feature 001 is merged to `main`.** On 2027-01-02, 51 of its 67 tasks were open.
-> Phase B needs 001's T013 and T016–T026 (settings, CI, mock identity, `current_user`, contract test). Phase C
-> needs its layout shell, route guard and sign-in page. Then rebase this branch onto `main` (T006).
+> **Start from feature 001's branch, not from `main`.** 001 is trimmed (decision D-029). In this repository it adds only
+> CI and settings (T013, T016) and no API code. `main` keeps the legacy demo until the release check (T101), so
+> nothing in this phase is merged when it is finished.
 
 ### B1: Setup
 
-- [ ] T005 Check in `PMS-backend` that `origin/main` contains feature 001's `app/mock/seed.py`, `app/api/v1/session_routes.py`, `tests/test_contract.py` and `.github/workflows/ci.yml`. Stop and report if any is missing
-- [ ] T006 Rebase: in `PMS-backend/`, run `git fetch origin`, `git switch 002-master-data-api`, `git rebase origin/main`, then `pytest` to confirm a green start
+- [ ] T005 Check in `PMS-backend` that the local branch `001-mock-auth-foundation` contains `.github/workflows/ci.yml` and `APP_ENV` in `.env.example`. Stop and report if not
+- [ ] T006 Build on 001: in `PMS-backend/`, run `git switch 002-master-data-api`, `git rebase 001-mock-auth-foundation`, then run the tests in `PMS-backend/tests/` to confirm a green start
 - [ ] T007 [P] Add `tzdata` to `PMS-backend/requirements.txt` and `schemathesis` to `PMS-backend/requirements-dev.txt`, both with exact versions that work with `pytest==9.1.1`, and install them
 - [ ] T008 [P] Remove the unused second migration route: `PMS-backend/scripts/migrate.py` and `PMS-backend/supabase/migrations/.gitkeep`. Correct the text about them in `PMS-backend/README.md`
 - [ ] T009 Create `PMS-backend/tests/create_supabase_roles.py`: creates `anon`, `authenticated` and `service_role` (`bypassrls`) and Supabase's default grants (all rights on new tables and sequences in `public`), so that tests prove the migration takes those rights away
@@ -140,13 +140,14 @@ root repository's `main`, so this merges first.
   - Two assignments are checked one by one: a pharmacist at OP who is a nurse at ICU does not become a pharmacist at ICU
   - `assert_different_actor()` (`test_different_actor`): different people pass; the same person is refused even with two roles
 - [ ] T025 [CORE-REVIEW] Create `PMS-backend/app/domain/access.py`. Makes T024 pass
-  - `ACCESS: dict[PermissionCode, frozenset[Role]]`, written from the Access Table in spec.md. Keep 001's seven codes for the same kinds of people as in its Mock User Matrix
+  - `ACCESS: dict[PermissionCode, frozenset[Role]]`, written from the Access Table in spec.md. `dashboard.view` goes to every role. Later features add their own codes
   - `require(role, location)` takes a set of roles from `ACCESS` and a location id or `ANYWHERE`. It refuses with 403 `FORBIDDEN`, whether or not the location exists
   - `assert_different_actor(first_user_id, second_user_id)` compares people, never roles, and records a `refused` entry through T023, in its own transaction so that the refusal is kept
-- [ ] T026 [P] Write `PMS-backend/tests/api/test_sign_in.py`: no token, an expired token, a wrong signature, a token without `role = authenticated` and the public `anon` key itself all give 401. An unregistered or inactive person gets 403 `NOT_REGISTERED`. The mock header is ignored when mock login is off. Use `POST /actions/manage-users`, because `GET /me` comes in US1
-- [ ] T027 Create `PMS-backend/app/repositories/people.py`, and change `current_user` in `PMS-backend/app/core/auth.py` to take the subject from the Supabase JWT, or from `X-Mock-User-Id` when mock login is on, and to read the person and their active assignments from the database on every request. Reduce `PMS-backend/app/mock/seed.py` to identities without permissions. Makes T026 pass
-  - In the same task, so that the tests stay green: protect the three placeholder actions with `require`, remove `GET /session` and `GET /mock/locations` from `PMS-backend/app/api/v1/session_routes.py` and `PMS-backend/app/api/v1/mock_routes.py`, reduce `GET /mock/users` to `id`, `display_name` and `roles`, and update or remove 001's tests for them
-- [ ] T028 Change `PMS-backend/tests/test_contract.py` to read `specs/002-master-data/contracts/openapi.yaml`, adding the server's `/api/v1` prefix to each path
+- [ ] T026 [P] Write `PMS-backend/tests/api/test_sign_in.py`: no token, an expired token, a wrong signature, a token without `role = authenticated` and the public `anon` key itself all give 401. An unregistered or inactive person gets 403 `NOT_REGISTERED`. The mock header is ignored when mock login is off. Test through a route that the test itself adds, because `GET /me` comes in US1
+- [ ] T027 Create `PMS-backend/app/repositories/people.py`, and change `current_user` in `PMS-backend/app/core/auth.py` to take the subject from the Supabase JWT, or from `X-Mock-User-Id` when mock login is on, and to read the person and their active assignments from the database on every request. Makes T026 pass
+  - Create `PMS-backend/app/mock/seed.py` with identities only (`user-asha`, `user-ravi`, `user-meena`, `user-karthik`, `user-priya`, `user-suresh`, `user-anita`, `user-farid`, `user-guest`), and `PMS-backend/app/api/v1/mock_routes.py` with `GET /mock/users` (`id`, `display_name`, `roles`), which gives 404 when mock login is off
+  - Add `X-Mock-User-Id` to the CORS headers in `PMS-backend/app/main.py`, only when mock login is on
+- [ ] T028 Create `PMS-backend/tests/test_contract.py`, which compares the app with `specs/002-master-data/contracts/openapi.yaml`, adding the server's `/api/v1` prefix to each path
   - Keep a list `NOT_BUILT_YET` of operation ids. An operation on the list must not exist in the app, and every other one must match the contract. Each story removes its own, and the list must be empty at T060
 - [ ] T029 Write `PMS-backend/tests/api/test_tenant_isolation.py`: `test_other_hospital_on_every_endpoint`. It builds its list from the contract, so a new operation cannot be forgotten
   - An administrator of hospital 2 calls every operation with ids of hospital 1. A single record gives 403 or 404, a list holds only hospital 2, and no write changes hospital 1
@@ -156,7 +157,7 @@ root repository's `main`, so this merges first.
   - Write `PMS-backend/tests/db/test_setup_script.py` first: two runs give the same records, each record has a history entry, and another hospital stays empty
   - Always: the 10 rows of the Approval Rules table in spec.md
   - `--admin-subject <id> --admin-name <name>`: registers the first `pms_admin`
-  - `--demo`, refused unless `APP_ENV` is `local` or `test`: locations CS, MP, OP, W3, ICU and OT, each with its quarantine, and people with these roles: Asha `pms_admin`; Ravi `chief_pharmacist` at CS and MP; Meena `pharmacist` at OP only; Karthik `store_keeper` at CS; Priya `nursing_in_charge` at W3 and ICU; Dr. Suresh `hod` at W3; a purchase officer; an auditor; and Guest with no assignment
+  - `--demo`, refused unless `APP_ENV` is `local` or `test`: locations CS, MP, OP, W3, ICU and OT, each with its quarantine, and people with these roles: Asha `pms_admin`; Ravi `chief_pharmacist` at CS and MP; Meena `pharmacist` at OP only; Karthik `store_keeper` at CS; Priya `nursing_in_charge` at W3 and ICU; Dr. Suresh `hod` at W3; Anita `purchase_officer` and Farid `auditor`, both for all locations; and Guest with no assignment
 
 **Checkpoint B2**: The migration, sign-in, access checks, history and error format work. Stories can start.
 
@@ -293,18 +294,18 @@ that person's access before and after.
 
 ### B10: Backend gates and merge
 
-- [ ] T060 Create `PMS-backend/tests/test_schemathesis.py`: call **all 35 operations** of the contract as Asha, on a test database
-  - Fail if fewer than 35 operations ran or any was skipped. Register a `text/csv` serializer if Schemathesis has none
+- [ ] T060 Create `PMS-backend/tests/test_schemathesis.py`: call **all 32 operations** of the contract as Asha, on a test database
+  - Fail if fewer than 32 operations ran or any was skipped. Register a `text/csv` serializer if Schemathesis has none
   - Check: no 5xx answer, and every status code, content type and body matches the contract
   - Confirm that `NOT_BUILT_YET` in `PMS-backend/tests/test_contract.py` is empty
 - [ ] T061 [P] Write `PMS-backend/tests/api/test_no_delete.py`: `test_no_delete` checks that no route accepts DELETE, and that the database refuses it for all 12 tables
 - [ ] T062 Create `PMS-backend/scripts/check_database.py`: a read-only check for any database, including Supabase. It prints the PostgreSQL version and fails if it is not 17, if a table in `public` lacks Row Level Security, if `anon`, `authenticated` or `service_role` has any right on the 12 tables, if a policy names them, or if a trigger on `audit_logs` or `doc_sequences` is missing or switched off
 - [ ] T063 [P] Update `PMS-backend/README.md`: environments, the local database, migrations, the two scripts and the merge order
 - [ ] T064 Run the backend gates in `PMS-backend/`: `pytest` with no database test skipped, `ruff check .`, `ruff format --check .`. Then run Scenarios 1 and 4 to 7 of `specs/002-master-data/quickstart.md` against the API
-- [ ] T065 (Owner approves) Push `002-master-data-api` and open the pull request. CI (`PMS-backend/.github/workflows/ci.yml`) must be green, including the contract check against the root repository's `main`. **Do not merge yet**
+- [ ] T065 (Owner approves) Push `002-master-data-api` and open the pull request. CI (`PMS-backend/.github/workflows/ci.yml`) must be green, including the contract check against the root repository's `main`. **Do not merge**: the pull request stays open until T101
 - [ ] T066 (Owner) Create the new Supabase project (decision D-026), and record its region under D-002 and D-026 in `docs/decisions.md`. No key or password goes into the file
   - PostgreSQL 17. Public sign-up is turned off: check that a sign-up attempt is refused
-  - Put `SUPABASE_URL`, `DATABASE_URL` (session pooler, port 5432) and the JWT settings in the server's `.env` on EC2. Keep the old values until T068 works
+  - Put `SUPABASE_URL`, `DATABASE_URL` (session pooler, port 5432) and the JWT settings in the server's `.env` on EC2. Keep the old values until T102 works, because the legacy demo still uses them
 - [ ] T067 **⛔ PRE-MERGE GATE** (Owner approves) Migrate the new Supabase database from the branch in `PMS-backend/`, **before the merge**, because a merge to `main` deploys to EC2 at once and does not run migrations
   1. Show the host name of `DATABASE_URL` and confirm with the owner that it is the new project, not the old one
   2. `alembic current` shows no revision, then `alembic upgrade head`
@@ -312,10 +313,9 @@ that person's access before and after.
   4. With the project's public key, a request to Supabase's own API for `items` is refused
   5. `python -m scripts.setup_master_data --hospital-id 1 --admin-subject <id> --admin-name <name>` registers the first administrator, whose account the owner creates in Supabase
   6. Write the date, the revision and the results in the pull request. If a step fails, do not merge
-- [ ] T068 (Owner) Merge the `PMS-backend` pull request, only when T067 is complete. Confirm that the merged `PMS-backend/docker-compose.prod.yml` says `staging`. Watch the deployment, then check that `GET /api/v1/health` shows the database as `ok`, and that `GET /api/v1/items` without sign-in gives 401 in the new error format
 
-**Checkpoint B**: The API runs on the new database. The live frontend still expects the old error format, so finish
-Phase C soon after this.
+**Checkpoint B**: The API is tested and its database is ready. The pull request stays open, and `main` still runs the legacy
+demo.
 
 ---
 
@@ -323,33 +323,34 @@ Phase C soon after this.
 
 > ### ⛔ Prerequisite: feature 001
 >
-> **Do not start this phase until feature 001's frontend is merged to `main`**: setup (T002–T012, T014, T015), layout
-> shell and route guard (T027–T040), sign-in page (T043), header (T046), Access Denied (T050, T051), sidebar (T055) and
-> `PermissionGate` (T058). Then rebase this branch onto `main` (T070), and look at the installed shadcn/ui files
-> before writing any import (T071).
+> **Do not start this phase until feature 001's 37 trimmed tasks are finished** on the local branch
+> `001-mock-auth-foundation`: layout shell, route guard, header, sidebar, sign-in screen and `PermissionGate`. Then
+> build this branch on top of it (T069), and look at the installed shadcn/ui files before writing any import
+> (T070).
 >
-> Building can start against a local backend once B2 is done. Merging waits for Checkpoint B.
+> 001 already uses this contract's `GET /me` and error format. Building can start against a local backend once B3 is
+> done. Merging waits for the release check (T101).
 
 ### C1: Setup and foundation (blocks every story)
 
-- [ ] T069 Check in `PMS-frontend` that `origin/main` contains `src/components/layout/AppLayout.tsx`, `src/components/auth/ProtectedRoute.tsx`, `src/components/auth/PermissionGate.tsx`, `src/pages/LoginPage.tsx` and `src/routes/routeConfig.ts`. Stop and report if any is missing
-- [ ] T070 Rebase: in `PMS-frontend/`, run `git fetch origin`, `git switch 002-master-data-web`, `git rebase origin/main`, `npm ci`, then all gates to confirm a green start
-- [ ] T071 Inspect `PMS-frontend/src/components/ui/`: list the files and read their exports. Then add only what is missing of sheet, table, tabs, input, label, textarea, checkbox, popover, command, pagination and breadcrumb with `npx shadcn@latest add`
+- [ ] T068 Check in `PMS-frontend` that the local branch `001-mock-auth-foundation` contains `src/components/layout/AppLayout.tsx`, `src/components/auth/ProtectedRoute.tsx`, `src/components/auth/PermissionGate.tsx`, `src/pages/LoginPage.tsx` and `src/routes/routeConfig.ts`. Stop and report if any is missing
+- [ ] T069 Build on 001: in `PMS-frontend/`, copy `.env` to a safe place outside the repository, run `git switch 002-master-data-web`, `git rebase 001-mock-auth-foundation` and `npm ci`, put `.env` back, then run all gates to confirm a green start
+- [ ] T070 Inspect `PMS-frontend/src/components/ui/`: list the files and read their exports. Then add only what is missing of sheet, table, tabs, textarea, checkbox, popover, command, pagination and breadcrumb with `npx shadcn@latest add`
   - Match 001's `new-york` style and the single `radix-ui` package. Remove any `any`. Add no CSS file
   - Correct the table in `specs/002-master-data/plan.md` (Gate A) if the real list differs
-- [ ] T072 [P] Change the primary colour from teal to blue in `PMS-frontend/src/index.css` (decision D-028)
+- [ ] T071 [P] Change the primary colour from teal to blue in `PMS-frontend/src/index.css` (decision D-028)
   - `--primary` and `--ring`: from `oklch(0.511 0.096 186.391)` to `oklch(0.514 0.187 260.272)`, with the comment `/* blue, #1a5fd0, Wireframes v3 */`
   - Search `PMS-frontend/src/` for `teal`, `0f766e` and `186.391`, and replace what is left. White text on this blue has a contrast of 5.85 to 1, above the 4.5 minimum
-- [ ] T073 [P] Install `@supabase/supabase-js` in `PMS-frontend/package.json` for sign-in only (D-001), and add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` without values to `PMS-frontend/.env.example`
-- [ ] T074 [P] Create `PMS-frontend/src/types/masterData.ts` and update `PMS-frontend/src/types/auth.ts` and `PMS-frontend/src/types/api.ts` from the contract. Money, rates and quantities are `string`. Extend `PMS-frontend/tests/contractTypes.test.ts` with an example of each main type, checked with `satisfies`
-- [ ] T075 [P] Update `PMS-frontend/tests/client.test.ts` and write `PMS-frontend/tests/proxy.test.ts`: errors are read from `application/problem+json`, including `errors` with `row`, `field` and `reason`; a file body is sent as `text/csv`; the proxy's own errors use the same format
-- [ ] T076 Change `PMS-frontend/src/api/client.ts`, `PMS-frontend/src/api/index.ts` and `PMS-frontend/api/proxy.js` to the new error format. Makes T075 pass
-- [ ] T077 [P] Write `PMS-frontend/tests/useListParams.test.tsx`: reads and writes `q`, filters, `page` and `open` in the address; a filter change removes `page`; defaults are left out; an unknown value is ignored and reported
-- [ ] T078 Create `PMS-frontend/src/hooks/useListParams.ts`. Makes T077 pass
-- [ ] T079 Create `PMS-frontend/src/components/forms/FormField.tsx`, `PMS-frontend/src/components/forms/FormErrors.tsx` and `PMS-frontend/src/components/forms/RecordSheet.tsx`, with a test in `PMS-frontend/tests/recordSheet.test.tsx`
+- [ ] T072 [P] Install `@supabase/supabase-js` in `PMS-frontend/package.json` for sign-in only (D-001), and add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` without values to `PMS-frontend/.env.example`
+- [ ] T073 [P] Create `PMS-frontend/src/types/masterData.ts` from the contract. 001 already has `auth.ts` and `api.ts`. Money, rates and quantities are `string`. Extend `PMS-frontend/tests/contractTypes.test.ts` with an example of each main type, checked with `satisfies`
+- [ ] T074 [P] Update `PMS-frontend/tests/client.test.ts` and write `PMS-frontend/tests/proxy.test.ts`: import errors keep their `row`; a file body is sent as `text/csv`; the proxy's own errors use `application/problem+json`
+- [ ] T075 Add file bodies to `PMS-frontend/src/api/client.ts`, and change `PMS-frontend/api/proxy.js` to the new error format. Makes T074 pass
+- [ ] T076 [P] Write `PMS-frontend/tests/useListParams.test.tsx`: reads and writes `q`, filters, `page` and `open` in the address; a filter change removes `page`; defaults are left out; an unknown value is ignored and reported
+- [ ] T077 Create `PMS-frontend/src/hooks/useListParams.ts`. Makes T076 pass
+- [ ] T078 Create `PMS-frontend/src/components/forms/FormField.tsx`, `PMS-frontend/src/components/forms/FormErrors.tsx` and `PMS-frontend/src/components/forms/RecordSheet.tsx`, with a test in `PMS-frontend/tests/recordSheet.test.tsx`
   - `RecordSheet`: a right-side `Sheet` with fixed header and footer. 409 `STALE_RECORD` keeps what was typed and offers "Reload Record". 422 shows each reason beside its field and moves focus to the first one
 
-**Checkpoint C1**: 001's screens work in blue, with the new error format.
+**Checkpoint C1**: 001's screens work in blue.
 
 ### C2: User Story 1 - Sign in and act only where assigned (Priority: P1) 🎯 MVP
 
@@ -357,13 +358,13 @@ Phase C soon after this.
 
 **Independent Test**: Sign in as Meena, Asha and Guest, and compare what each can open.
 
-- [ ] T080 [P] [US1] Update `PMS-frontend/tests/login.test.tsx` and write `PMS-frontend/tests/useMe.test.tsx`
-  - Real sign-in form: wrong password shows a message; success loads `/me`. Mock sign-in still works in mock mode
+- [ ] T079 [P] [US1] Update `PMS-frontend/tests/login.test.tsx` and write `PMS-frontend/tests/useMe.test.tsx`
+  - Real sign-in form: wrong password shows a message; success loads `/me`. In mock mode, the person picks from `GET /mock/users` in place of typing an id
   - `PermissionGate` with a location uses the permissions at that location, not the sum of all
   - A 401 signs out with "Your session ended". A person with no assignment sees the no-access screen
-- [ ] T081 [US1] Create `PMS-frontend/src/auth/supabaseAuth.ts` (sign in, sign out, current token) and add the e-mail and password form to `PMS-frontend/src/pages/LoginPage.tsx` for builds without mock login. Never query a Supabase table
-- [ ] T082 [US1] Create `PMS-frontend/src/hooks/useMe.ts` and use it in `PMS-frontend/src/components/layout/AppLayout.tsx`, `PMS-frontend/src/store/authStore.ts` and `PMS-frontend/src/components/auth/PermissionGate.tsx` in place of `/session`. Makes T080 pass. Update 001's tests to the new roles
-- [ ] T083 [US1] Run `npm run build` in `PMS-frontend/` and check that `PMS-frontend/dist/assets/` contains no `X-Mock-User-Id`
+- [ ] T080 [US1] Create `PMS-frontend/src/auth/supabaseAuth.ts` (sign in, sign out, current token) and add the e-mail and password form to `PMS-frontend/src/pages/LoginPage.tsx` for builds without mock login. Never query a Supabase table
+- [ ] T081 [US1] Create `PMS-frontend/src/hooks/useMe.ts` and use it in `PMS-frontend/src/components/layout/AppLayout.tsx`, `PMS-frontend/src/store/authStore.ts` and `PMS-frontend/src/components/auth/PermissionGate.tsx` so that permissions follow the location. Add the list of mock users to `PMS-frontend/src/pages/LoginPage.tsx`. Makes T079 pass
+- [ ] T082 [US1] Run `npm run build` in `PMS-frontend/` and check that `PMS-frontend/dist/assets/` contains no `X-Mock-User-Id`
 
 ### C3: User Story 2 - Find and maintain items (Priority: P1)
 
@@ -372,14 +373,14 @@ Phase C soon after this.
 **Independent Test**: With 10,000 items, filter by schedule H, open page 3 and refresh. Then add, change and deactivate an
 item.
 
-- [ ] T084 [P] [US2] Write `PMS-frontend/tests/masterDataUrlState.test.tsx` and `PMS-frontend/tests/masterDataPage.test.tsx`
+- [ ] T083 [P] [US2] Write `PMS-frontend/tests/masterDataUrlState.test.tsx` and `PMS-frontend/tests/masterDataPage.test.tsx`
   - Schedule filter and page 3 are in the address, and a fresh mount from that address asks the server for the same page
   - A page past the end offers "Go to First Page". Only permitted tabs show. At most one main button
   - No button is called only Submit, Save, Confirm, Cancel or OK
-- [ ] T085 [P] [US2] Write `PMS-frontend/tests/itemSheet.test.tsx`: required fields; "Controlled" follows the schedule and cannot be edited; server errors show beside their fields; "Deactivate Item"; read-only for people who can only view; the picker never shows an inactive item
-- [ ] T086 [US2] Create `PMS-frontend/src/pages/MasterDataPage.tsx`, its routes in `PMS-frontend/src/routes/routeConfig.ts` and `PMS-frontend/src/routes/router.tsx`, and the settings gear link in `PMS-frontend/src/components/layout/Header.tsx`
-- [ ] T087 [US2] Create `PMS-frontend/src/api/items.ts` and `PMS-frontend/src/components/master-data/ItemsTab.tsx`: search, Schedule and Status filters, pages of 50, and the columns Code, Generic name, Schedule, Formulary and Status, as in C-05. With T086, makes T084 pass
-- [ ] T088 [US2] Create `PMS-frontend/src/components/master-data/ItemSheet.tsx` (C-D1) and `PMS-frontend/src/components/forms/ItemPicker.tsx`, with every field of the Item Fields table. Makes T085 pass
+- [ ] T084 [P] [US2] Write `PMS-frontend/tests/itemSheet.test.tsx`: required fields; "Controlled" follows the schedule and cannot be edited; server errors show beside their fields; "Deactivate Item"; read-only for people who can only view; the picker never shows an inactive item
+- [ ] T085 [US2] Create `PMS-frontend/src/pages/MasterDataPage.tsx`, its routes in `PMS-frontend/src/routes/routeConfig.ts` and `PMS-frontend/src/routes/router.tsx`, and the settings gear link in `PMS-frontend/src/components/layout/Header.tsx`
+- [ ] T086 [US2] Create `PMS-frontend/src/api/items.ts` and `PMS-frontend/src/components/master-data/ItemsTab.tsx`: search, Schedule and Status filters, pages of 50, and the columns Code, Generic name, Schedule, Formulary and Status, as in C-05. With T085, makes T083 pass
+- [ ] T087 [US2] Create `PMS-frontend/src/components/master-data/ItemSheet.tsx` (C-D1) and `PMS-frontend/src/components/forms/ItemPicker.tsx`, with every field of the Item Fields table. Makes T084 pass
 
 **Checkpoint**: The MVP works from end to end: sign in, then find and maintain items.
 
@@ -389,8 +390,8 @@ item.
 
 **Independent Test**: Upload a file with 3 bad rows of 100, download the error list, correct the file and upload it again.
 
-- [ ] T089 [P] [US3] Write `PMS-frontend/tests/importSheet.test.tsx`: "3 rows have errors, so nothing was imported", with row, field and reason; "Download Error List" holds the same rows, and a value that starts with `=`, `+`, `-` or `@` is made safe; "Upload Corrected File" sends the new file; success shows the number of items created
-- [ ] T090 [US3] Create `PMS-frontend/src/components/master-data/ImportSheet.tsx` and `PMS-frontend/src/lib/csv.ts`. Makes T089 pass
+- [ ] T088 [P] [US3] Write `PMS-frontend/tests/importSheet.test.tsx`: "3 rows have errors, so nothing was imported", with row, field and reason; "Download Error List" holds the same rows, and a value that starts with `=`, `+`, `-` or `@` is made safe; "Upload Corrected File" sends the new file; success shows the number of items created
+- [ ] T089 [US3] Create `PMS-frontend/src/components/master-data/ImportSheet.tsx` and `PMS-frontend/src/lib/csv.ts`. Makes T088 pass
 
 ### C5: User Story 5 - Maintain vendors (Priority: P2)
 
@@ -398,8 +399,8 @@ item.
 
 **Independent Test**: Add a vendor, try a duplicate, then deactivate it and add it again with a corrected GSTIN.
 
-- [ ] T091 [P] [US5] Write `PMS-frontend/tests/vendorSheet.test.tsx`: GSTIN and PAN can be typed only when adding; the help text "Typed wrongly? Deactivate this vendor and add it again."; a duplicate shows the existing vendor; several licences and contacts; approved items are added and removed
-- [ ] T092 [US5] Create `PMS-frontend/src/api/vendors.ts`, `PMS-frontend/src/components/master-data/VendorsTab.tsx` and `PMS-frontend/src/components/master-data/VendorSheet.tsx`, with every field of the Vendor Fields table. Makes T091 pass
+- [ ] T090 [P] [US5] Write `PMS-frontend/tests/vendorSheet.test.tsx`: GSTIN and PAN can be typed only when adding; the help text "Typed wrongly? Deactivate this vendor and add it again."; a duplicate shows the existing vendor; several licences and contacts; approved items are added and removed
+- [ ] T091 [US5] Create `PMS-frontend/src/api/vendors.ts`, `PMS-frontend/src/components/master-data/VendorsTab.tsx` and `PMS-frontend/src/components/master-data/VendorSheet.tsx`, with every field of the Vendor Fields table. Makes T090 pass
 
 ### C6: User Story 4 - Locations and people (Priority: P2) — Cut-2
 
@@ -410,9 +411,9 @@ item.
 **If cut**: load locations, levels and access with the script from T048. Access changes on screen (D-025) are
 postponed.
 
-- [ ] T093 [P] [US4] [CUT-2-IF-LATE] Write `PMS-frontend/tests/locationSheet.test.tsx`: the tree shows each quarantine under its store; "Update Location" sends only changed values; a pharmacist sees only "Set Override", which needs a reason and an end date; "+ Add Person" and "End Access"; a refused deactivation names the active locations
-- [ ] T094 [US4] [CUT-2-IF-LATE] Create `PMS-frontend/src/api/locations.ts`, `PMS-frontend/src/components/master-data/LocationTree.tsx` and `PMS-frontend/src/components/master-data/LocationsTab.tsx`
-- [ ] T095 [US4] [CUT-2-IF-LATE] Create `PMS-frontend/src/components/master-data/LocationSheet.tsx` (C-D5). With T094, makes T093 pass
+- [ ] T092 [P] [US4] [CUT-2-IF-LATE] Write `PMS-frontend/tests/locationSheet.test.tsx`: the tree shows each quarantine under its store; "Update Location" sends only changed values; a pharmacist sees only "Set Override", which needs a reason and an end date; "+ Add Person" and "End Access"; a refused deactivation names the active locations
+- [ ] T093 [US4] [CUT-2-IF-LATE] Create `PMS-frontend/src/api/locations.ts`, `PMS-frontend/src/components/master-data/LocationTree.tsx` and `PMS-frontend/src/components/master-data/LocationsTab.tsx`
+- [ ] T094 [US4] [CUT-2-IF-LATE] Create `PMS-frontend/src/components/master-data/LocationSheet.tsx` (C-D5). With T093, makes T092 pass
 
 ### C7: User Story 7 - Rate contracts (Priority: P3) — Cut-1
 
@@ -422,17 +423,22 @@ postponed.
 
 **If cut**: load contracts with the script from T059.
 
-- [ ] T096 [P] [US7] [CUT-1-IF-LATE] Write `PMS-frontend/tests/rateContractSheet.test.tsx`: all fields; the landed cost comes from the server and is never calculated in the browser; the purchase officer sees no main button; an item that is not on the vendor's list shows what to do next
-- [ ] T097 [US7] [CUT-1-IF-LATE] Create `PMS-frontend/src/api/rateContracts.ts`, `PMS-frontend/src/components/master-data/RateContractsTab.tsx` and `PMS-frontend/src/components/master-data/RateContractSheet.tsx` (C-D4). Makes T096 pass
+- [ ] T095 [P] [US7] [CUT-1-IF-LATE] Write `PMS-frontend/tests/rateContractSheet.test.tsx`: all fields; the landed cost comes from the server and is never calculated in the browser; the purchase officer sees no main button; an item that is not on the vendor's list shows what to do next
+- [ ] T096 [US7] [CUT-1-IF-LATE] Create `PMS-frontend/src/api/rateContracts.ts`, `PMS-frontend/src/components/master-data/RateContractsTab.tsx` and `PMS-frontend/src/components/master-data/RateContractSheet.tsx` (C-D4). Makes T095 pass
 
-### C8: Frontend gates and merge
+### C8: Frontend gates, release check and merge
 
-- [ ] T098 Record in `specs/002-master-data/plan.md` (Cut Order) what was cut, if anything. Remove the route and tab of a cut screen, so that nobody reaches an empty page
-- [ ] T099 [P] Update `PMS-frontend/README.md`: real and mock sign-in, the new settings, and that Supabase is used for sign-in only
-- [ ] T100 Run the frontend gates with the scripts in `PMS-frontend/package.json`: `npx tsc -b --noEmit` (0 errors), `npm run lint` (0 findings), `npm test` (all pass) and `npm run build`
-- [ ] T101 Run Scenarios 1 to 4 of `specs/002-master-data/quickstart.md` in a browser with 10,000 items, and check SC-001 to SC-009. Time SC-001 (find an item in under 15 seconds, lists within 2 seconds) and SC-008 (add an item in under 3 minutes)
-- [ ] T102 (Owner) Set `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` and `BACKEND_URL` for the live site, push `002-master-data-web`, and merge the pull request after Checkpoint B, with green CI (`PMS-frontend/.github/workflows/ci.yml`)
-- [ ] T103 (Owner approves) Commit the new versions of `PMS-backend` and `PMS-frontend` in the root repository, tick the finished tasks in `specs/002-master-data/tasks.md`, and mark the criteria in issue #3
+- [ ] T097 Record in `specs/002-master-data/plan.md` (Cut Order) what was cut, if anything. Remove the route and tab of a cut screen, so that nobody reaches an empty page
+- [ ] T098 [P] Update `PMS-frontend/README.md`: real and mock sign-in, the new settings, and that Supabase is used for sign-in only
+- [ ] T099 Run the frontend gates with the scripts in `PMS-frontend/package.json`: `npx tsc -b --noEmit` (0 errors), `npm run lint` (0 findings), `npm test` (all pass) and `npm run build`
+- [ ] T100 Run Scenarios 1 to 4 of `specs/002-master-data/quickstart.md` in a browser with 10,000 items, and check SC-001 to SC-009. Time SC-001 (find an item in under 15 seconds, lists within 2 seconds) and SC-008 (add an item in under 3 minutes)
+- [ ] T101 **⛔ RELEASE CHECK** (Owner) Run both 002 branches together against the new Supabase project, and record the result in `specs/002-master-data/plan.md` (Gate C). Until it passes, `main` keeps the legacy demo (D-029)
+  - Real sign-in with an e-mail and password works, and a wrong password is refused
+  - Items can be found, added, changed and deactivated by the administrator, and a second person sees only their own locations
+  - T067, T099 and T100 are complete
+- [ ] T102 (Owner) Merge the `PMS-backend` pull request, only when T067 and T101 are complete. This replaces the legacy demo API, so do T103 straight after it. Confirm that the merged `PMS-backend/docker-compose.prod.yml` says `staging`. Watch the deployment, then check that `GET /api/v1/health` shows the database as `ok`, and that `GET /api/v1/items` without sign-in gives 401 in the new error format
+- [ ] T103 (Owner) Set `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` and `BACKEND_URL` for the live site, push `002-master-data-web`, and merge the pull request straight after T102, with green CI (`PMS-frontend/.github/workflows/ci.yml`)
+- [ ] T104 (Owner approves) Commit the new versions of `PMS-backend` and `PMS-frontend` in the root repository, tick the finished tasks in `specs/002-master-data/tasks.md`, and mark the criteria in issue #3
 
 **Checkpoint C**: All 8 acceptance criteria of issue #3 are met, except those whose screens were cut.
 
@@ -443,15 +449,18 @@ postponed.
 ### Phase dependencies
 
 ```text
-Phase A ──► merge to root main ──┐
-                                 ├──► Phase B ──► new Supabase project ──► migrate ──► merge (deploys)
-Feature 001 ──► merge to main ───┤                                                       │
-                                 └──► Phase C (build after B2) ─────────────────────► merge
+Phase A ──► merge to root main
+   │
+   ▼
+001 branch ──► Phase B ──► new Supabase project ──► migrate ──┐
+   │                                                         ├──► release check ──► merge B ──► merge C
+   └─────────► Phase C (build after B3) ──► gates ───────────┘
 ```
 
 - **Phase A** needs nothing else, and can start today.
-- **Phase B** needs Phase A merged and feature 001's backend merged.
-- **Phase C** needs feature 001's frontend merged. It can be built after B2, and merges after Checkpoint B.
+- **Phase B** needs Phase A merged, and starts from 001's branch.
+- **Phase C** starts from 001's branch. It can be built after B3.
+- **Neither B nor C merges before T101** (D-029).
 
 ### User story dependencies
 
@@ -469,7 +478,7 @@ Feature 001 ──► merge to main ───┤                                
 
 - Tests come first and must fail, then the implementation.
 - T012, T013 and T014 → T015 → T016. T021 → T023 → T025 → T027 → T028 → T029 and T030.
-- T066 → T067 → T068. This order never changes.
+- T066 → T067 → T101 → T102 → T103. This order never changes.
 - C6 comes before C7, because Cut-1 (C7) is the first to go.
 
 ### Parallel opportunities
@@ -477,7 +486,7 @@ Feature 001 ──► merge to main ───┤                                
 - T001 with T002; T007 with T008.
 - The test tasks T012, T013, T014, T017, T019, T026, T024 and T022.
 - After US2: US3, US4, US5 and US6 on the backend. They share `app/main.py` and `test_contract.py` only.
-- T072, T073, T074, T075 and T077.
+- T071, T072, T073, T074 and T076.
 
 ---
 
@@ -489,29 +498,29 @@ Every task serves a requirement, a success criterion or a decision (Principle XI
 
 | Requirements | Tasks |
 | --- | --- |
-| FR-001, FR-006 | T026, T027, T032, T033, T080, T081, T082 |
+| FR-001, FR-006 | T026, T027, T032, T033, T079, T080, T081 |
 | FR-002 to FR-005, FR-007, FR-008 | T024, T025, T031, T034, T044, T047 |
 | FR-009 | T024, T025 |
-| FR-010 | T017, T018, T083 |
-| FR-011 to FR-015 | T014, T015, T016, T035, T037, T085, T088 |
-| FR-016, FR-017 | T035, T037, T084, T087, T088 |
-| FR-018 to FR-022 | T041, T042, T089, T090 |
-| FR-023 to FR-028 | T014, T016, T049, T050, T051, T091, T092 |
-| FR-029 to FR-033 | T056, T057, T058, T096, T097 |
-| FR-034 to FR-038 | T034, T043, T045, T093, T094, T095 |
-| FR-039 to FR-041 | T043, T046, T093, T095 |
-| FR-042, FR-043 | T044, T047, T093, T095 |
+| FR-010 | T017, T018, T082 |
+| FR-011 to FR-015 | T014, T015, T016, T035, T037, T084, T087 |
+| FR-016, FR-017 | T035, T037, T083, T086, T087 |
+| FR-018 to FR-022 | T041, T042, T088, T089 |
+| FR-023 to FR-028 | T014, T016, T049, T050, T051, T090, T091 |
+| FR-029 to FR-033 | T056, T057, T058, T095, T096 |
+| FR-034 to FR-038 | T034, T043, T045, T092, T093, T094 |
+| FR-039 to FR-041 | T043, T046, T092, T094 |
+| FR-042, FR-043 | T044, T047, T092, T094 |
 | FR-044 to FR-048 | T030, T052, T054 |
 | FR-049 to FR-051 | T016, T053, T055 |
 | FR-052 to FR-055 | T013, T016, T022, T023, T036, T038 |
 | FR-056 | T014, T016, T061 |
-| FR-057 | T035, T037, T079 |
-| FR-058 to FR-063 | T077, T078, T079, T084, T086, T087 |
-| FR-064 | T019, T020, T075, T076, T060 |
-| SC-001, SC-008 | T039, T040, T101 |
+| FR-057 | T035, T037, T078 |
+| FR-058 to FR-063 | T076, T077, T078, T083, T085, T086 |
+| FR-064 | T019, T020, T074, T075, T060 |
+| SC-001, SC-008 | T039, T040, T100 |
 | SC-002 | T031, T043 |
 | SC-003 | T013, T022 |
-| SC-004, SC-005, SC-009 | T041, T089, T101 |
+| SC-004, SC-005, SC-009 | T041, T088, T100 |
 | SC-006 | T053 |
 | SC-007 | T052 |
 
@@ -519,30 +528,30 @@ Every task serves a requirement, a success criterion or a decision (Principle XI
 
 | Criterion | Server | Screen |
 | --- | --- | --- |
-| Filtering 10,000 items by schedule and opening page 3 survives a refresh | T035, T037, T039 | T077, T078, T084, T087 |
-| Inactive items are excluded from order and indent pickers | T035, T037 | T085, T088 |
-| A CSV with 3 bad rows in 100 imports nothing and reports each bad row | T041, T042 | T089, T090 |
-| A duplicate GSTIN is refused, and GSTIN is read-only after creation | T014, T049, T051 | T091, T092 |
-| With two valid contracts for an item, the lowest landed cost is listed first | T056, T057, T058 | T096, T097 (Cut-1) |
-| A pharmacist assigned only to the OP pharmacy gets 403 on ICU stock settings | T031, T034, T043, T046 | T093 (Cut-2) |
+| Filtering 10,000 items by schedule and opening page 3 survives a refresh | T035, T037, T039 | T076, T077, T083, T086 |
+| Inactive items are excluded from order and indent pickers | T035, T037 | T084, T087 |
+| A CSV with 3 bad rows in 100 imports nothing and reports each bad row | T041, T042 | T088, T089 |
+| A duplicate GSTIN is refused, and GSTIN is read-only after creation | T014, T049, T051 | T090, T091 |
+| With two valid contracts for an item, the lowest landed cost is listed first | T056, T057, T058 | T095, T096 (Cut-1) |
+| A pharmacist assigned only to the OP pharmacy gets 403 on ICU stock settings | T031, T034, T043, T046 | T092 (Cut-2) |
 | An item edit records who, when, old value and new value, and that record cannot be altered | T013, T016, T022, T023, T036 | – |
-| Records can be deactivated but not deleted | T014, T016, T061 | T088, T092 |
+| Records can be deactivated but not deleted | T014, T016, T061 | T087, T091 |
 
 ### Shared and delivery tasks
 
 | Serves | Tasks |
 | --- | --- |
 | Approved documents first (D-020 to D-025) | T001, T002, T003, T004 |
-| Feature 001 first, merge order (D-008, D-027) | T005, T006, T069, T070, T071, T065, T068, T102, T103 |
+| Feature 001 first, merge order (D-008, D-027, D-029) | T005, T006, T068, T069, T070, T065, T101, T102, T103, T104 |
 | Row Level Security and the new database (D-016, D-026) | T009, T012, T016, T021, T062, T066, T067 |
 | One hospital cannot reach another (D-006) | T010, T012, T029 |
-| One contract, checked (Principles XII, XIX) | T028, T074, T060 |
-| Tests and gates (Principles IX, XX) | T007, T011, T064, T100 |
-| Browser uses Supabase for sign-in only (D-001) | T073, T081 |
-| Blue main buttons (D-028) | T072 |
+| One contract, checked (Principles XII, XIX) | T028, T073, T060 |
+| Tests and gates (Principles IX, XX) | T007, T011, T064, T099 |
+| Browser uses Supabase for sign-in only (D-001) | T072, T080 |
+| Blue main buttons (D-028) | T071 |
 | One migration route (research R3) | T008 |
-| Fallbacks and cuts (issue #3) | T048, T059, T098 |
-| Current README files (constitution, workflow) | T063, T099 |
+| Fallbacks and cuts (issue #3) | T048, T059, T097 |
+| Current README files (constitution, workflow) | T063, T098 |
 
 ---
 
@@ -566,8 +575,8 @@ Task: "T049 Vendor tests in PMS-backend/tests/api/test_vendors.py"
 Task: "T053 Numbering tests in PMS-backend/tests/db/test_numbering.py"
 
 # US2: frontend tests together
-Task: "T084 Address state in PMS-frontend/tests/masterDataUrlState.test.tsx"
-Task: "T085 Item drawer in PMS-frontend/tests/itemSheet.test.tsx"
+Task: "T083 Address state in PMS-frontend/tests/masterDataUrlState.test.tsx"
+Task: "T084 Item drawer in PMS-frontend/tests/itemSheet.test.tsx"
 ```
 
 US3, US5 and US7 have one frontend test task each, so nothing runs in parallel inside them.
@@ -592,7 +601,7 @@ The owner reviews these line by line. Each test task comes with its code task.
 
 ### MVP first
 
-1. Phase A, and feature 001 merged.
+1. Phase A merged, and feature 001 finished on its branch.
 2. B1, B2, B3 and B4, then C1, C2 and C3.
 3. **Stop and check**: sign in, find, change and deactivate an item, and read its history.
 

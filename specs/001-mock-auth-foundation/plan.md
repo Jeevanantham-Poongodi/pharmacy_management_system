@@ -4,6 +4,10 @@
 
 **Input**: Feature specification from `/specs/001-mock-auth-foundation/spec.md`
 
+> **Changed on 2027-01-02 (decision D-029).** This feature no longer has an API, user switching or placeholder
+> pages. The parts of this plan about them, and about the backend, are kept as history. [tasks.md](tasks.md) says what is
+> built. The types, `GET /me` and the error format come from `specs/002-master-data/contracts/openapi.yaml`.
+
 ## Summary
 
 Replace the frontend shell with a Tailwind CSS + shadcn/ui layout driven by one route table,

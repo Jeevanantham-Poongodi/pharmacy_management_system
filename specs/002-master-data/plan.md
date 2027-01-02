@@ -10,11 +10,12 @@ requirements of 2027-01-02
 
 Build the stored master data that every later flow reads: items, vendors, rate contracts, locations, reorder
 values, approval rules, document numbers, and access by role and location. The backend gets 12 PostgreSQL
-tables, one migration, a change history that cannot be altered, and 35 API operations defined in
+tables, one migration, a change history that cannot be altered, and 32 API operations defined in
 [contracts/openapi.yaml](contracts/openapi.yaml). The frontend gets one Master data page with four tabs and
 five drawers. Real sign-in through Supabase replaces mock login everywhere except `local` and `test`.
 
-Three gates come before the code: feature 001 merged, a safe database project, and the contract merged first.
+Three gates apply: 002 builds on feature 001's branch, a safe database project, and the order of merging. The old demo
+stays on `main` until 002 has working sign-in and master data (D-029).
 
 **Owner decisions built into this plan**
 
@@ -28,8 +29,9 @@ Three gates come before the code: feature 001 merged, a safe database project, a
 | Row Level Security on all 12 tables, with no `anon` policy | [Database security](#database-security) |
 | 001 first; C-D4 is Cut-1 and C-D5 is Cut-2 | [Delivery gates](#delivery-gates), [Cut order](#cut-order) |
 | A new Supabase project for 002, with public sign-up off (D-026) | [Gate B](#gate-b-a-safe-database-d-016) |
-| Three of the exceptions in Complexity Tracking are approved (D-027) | [Complexity Tracking](#complexity-tracking) |
+| The three exceptions in Complexity Tracking are approved (D-027) | [Complexity Tracking](#complexity-tracking) |
 | Main buttons are blue, as in the wireframes (D-028) | [Gate A](#gate-a-feature-001-first) |
+| 001 is trimmed and held off `main`; no placeholder actions (D-029) | [Gate A](#gate-a-feature-001-first), [Gate C](#gate-c-order-of-merging) |
 
 ## Technical Context
 
@@ -53,7 +55,7 @@ React Testing Library
 **Constraints**: No floats for money or quantities; no `any`; Tailwind and shadcn/ui only; every error is
 `application/problem+json`; no DELETE; the browser reaches data only through FastAPI
 
-**Scale/Scope**: 1 hospital, about 10,000 items, 12 tables, 17 roles, 21 permission codes, 35 operations
+**Scale/Scope**: 1 hospital, about 10,000 items, 12 tables, 17 roles, 15 permission codes, 32 operations
 
 No item is marked NEEDS CLARIFICATION. The choices behind this section are in [research.md](research.md).
 
@@ -61,9 +63,8 @@ No item is marked NEEDS CLARIFICATION. The choices behind this section are in [r
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-Checked against constitution v3.0.0, before Phase 0 and again after Phase 1: **PASS**, with the
-exceptions in Complexity Tracking. The project owner approved three on 2027-01-02 (D-027). The fourth, found by
-`/speckit-analyze`, needs approval with the Phase A pull request.
+Checked against constitution v3.0.0, before Phase 0 and again after Phase 1: **PASS**, with the three
+exceptions in Complexity Tracking, which the project owner approved on 2027-01-02 (D-027).
 
 | Item | Status | How this feature complies |
 | --- | --- | --- |
@@ -86,7 +87,7 @@ exceptions in Complexity Tracking. The project owner approved three on 2027-01-0
 | XX Verification gate | Pass | Part of every task |
 | Exact decimals (D-023) | Pass | `Decimal`, `numeric`, JSON strings |
 | Business-Process Reference | Pass | Implements no diagram node. Detailed rules cite the manual |
-| Tenant isolation | Pass | `hospital_id` on every table, link and policy. A second hospital is tested in the database and on every endpoint, as 001 promised |
+| Tenant isolation | Pass | `hospital_id` on every table, link and policy. A second hospital is tested in the database and on every endpoint |
 | Row Level Security | Pass | All 12 tables, and Alembic's own table. CI fails if a table in `public` lacks it |
 | Mock login (D-021) | Pass | Off by default. The API refuses to start with it outside `local` and `test` |
 | Secrets, D-016 | Gate B | Nothing is stored in Supabase before Gate B |
@@ -97,34 +98,31 @@ exceptions in Complexity Tracking. The project owner approved three on 2027-01-0
 
 ### Gate A: Feature 001 first
 
-**Today, 001 is not finished.** Only its setup (T001–T016) is done, on unmerged branches. The 002 branches have
-none of it: no Tailwind, no shadcn/ui, no CI, no layout and no route guard.
-
-**Needed on `main` before 002 code starts**
+Feature 001 is trimmed to what 002 needs (D-029). It supplies the frontend shell, already built against this contract's
+`GET /me` and error format. It adds **no backend code**: only CI and settings.
 
 | Repository | 001 tasks | What 002 uses |
 | --- | --- | --- |
-| `PMS-backend` | T013, T016 (done); T017–T026 | `current_user`, mock users, contract test, CI |
-| `PMS-frontend` | T002–T012, T014, T015 (done); T027–T040 | Tailwind, shadcn/ui, API client, store, route table, `ProtectedRoute`, `AppLayout` |
-| `PMS-frontend` | T043, T046, T050, T051, T055, T058 | Sign-in page, header, Access Denied, sidebar, `PermissionGate` |
-| Root | 001 spec files and submodule versions | Contract checkout in CI |
+| `PMS-backend` | T013, T016 | CI and `APP_ENV` |
+| `PMS-frontend` | T002–T012, T014, T015 | Tailwind, shadcn/ui, CI |
+| `PMS-frontend` | The 37 tasks that remain | API client, store, route table, guard, layout, header, sidebar, sign-in screen, `PermissionGate` |
 
-**Then, in each code repository**
+001 is **not** merged to `main` first. The 002 code branches are built on top of it:
 
 ```bash
-git fetch origin
 git switch 002-master-data-api      # 002-master-data-web in PMS-frontend
-git rebase origin/main
+git rebase 001-mock-auth-foundation
 ```
 
-The 002 code branches have no commits of their own yet, so this rebase has no conflicts.
+The 002 code branches have no commits of their own yet, so this has no conflicts. In `PMS-frontend`, keep a copy of `.env`
+first: the 002 branch still tracks that file and 001 does not, so switching deletes the local copy.
 
-**Inspect shadcn/ui before choosing imports.** After the rebase, list `src/components/ui/` and read each file's
+**Inspect shadcn/ui before choosing imports.** After that, list `src/components/ui/` and read each file's
 exports. Add only what is missing, then write imports. Seen on `001-mock-auth-foundation` on 2027-01-02:
 
 | Installed by 001 | Missing, needed by 002 |
 | --- | --- |
-| alert, badge, button, card, dropdown-menu, select, separator, skeleton, sonner | sheet, table, tabs, input, label, textarea, checkbox, popover, command, pagination, breadcrumb |
+| alert, badge, button, card, dropdown-menu, input, label, select, separator, skeleton, sonner | sheet, table, tabs, textarea, checkbox, popover, command, pagination, breadcrumb |
 
 - This table is a snapshot. The list after the rebase decides.
 - 001 uses the `new-york` style with the single `radix-ui` package. New components must match.
@@ -145,8 +143,14 @@ Local work and CI do not wait for this gate, because they use their own PostgreS
 
 ### Gate C: Order of merging
 
-1. Root: constitution v3.0.0, decisions, spec, plan and contract.
-2. `PMS-backend`, then `PMS-frontend`, then the submodule versions in the root.
+1. Root: constitution v3.0.0, decisions, spec, plan and contract. This can merge now.
+2. Nothing else merges until the **release check** passes: real Supabase sign-in and master data work from end to end, with
+   the 002 backend and frontend branches running together.
+3. Then `PMS-backend`, at once `PMS-frontend`, and last the submodule versions in the root. Both pull requests contain
+   feature 001.
+
+**The legacy demo.** Today's `main` in both code repositories is a working demo. Merging 002 replaces it. The local tag
+`v0-legacy-demo` marks the last demo version in each repository.
 
 **Deployment risk.** A push to `main` in `PMS-backend` deploys to EC2 automatically, and that deployment does not
 run migrations. Before the backend pull request is merged, run `alembic upgrade head` on the target database,
@@ -371,19 +375,18 @@ own, so it changes to the same format.
 - The check digit is tested before storing. It catches most typing mistakes, so the fallback should be rare.
 - After the fallback, rate contracts must be entered again on the new vendor. The old ones stop counting as valid.
 
-### Changes to feature 001
+### What changes in today's code
 
-These follow from D-021 and D-022, and are done in the 002 branches.
+001 leaves the backend as it was, so these are changes to the existing code, done in the 002 branches.
 
-| 001 has | 002 changes it to |
+| Today | 002 changes it to |
 | --- | --- |
-| `{"error": {...}}` | `application/problem+json`, in the backend, the client and `api/proxy.js` |
-| `APP_ENV` `development` | `local`. Developers update their own `.env` |
-| `GET /session`, `GET /mock/locations` | Removed. `GET /me` replaces them |
-| Roles `admin`, `ward_nurse`, `guest` | `pms_admin`, `nursing_in_charge`, and a person with no assignment |
-| Location kinds `store`, `pharmacy`, `ward` | The six location types |
-| Permissions fixed on each mock user | Permissions from the person's assignments |
-| Contract test reads `specs/001-…` | Reads `specs/002-master-data/contracts/openapi.yaml`, with the server's `/api/v1` prefix added |
+| `{"error": {...}}` from the backend and `api/proxy.js` | `application/problem+json`. 001's client already reads it |
+| `APP_ENV` `development` in `.env.example` | `local`. Developers update their own `.env` |
+| `current_user` returns only the token's contents | The person and their assignments, from the JWT or the mock header |
+| No mock identities in the backend | `app/mock/seed.py` and `GET /mock/users`, for `local` and `test` only |
+| 001's sign-in screen takes a typed mock user id | A list from `GET /mock/users`, and the real e-mail and password form |
+| No contract test | `tests/test_contract.py`, which adds the server's `/api/v1` prefix to each path |
 
 ## Requirement Traceability
 
@@ -410,12 +413,10 @@ These follow from D-021 and D-022, and are done in the 002 branches.
 
 ## Complexity Tracking
 
-The project owner approved the first three on 2027-01-02 (D-027). The fourth **needs approval** with the Phase A
-pull request.
+The project owner approved all three on 2027-01-02 (D-027).
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 | --- | --- | --- |
 | Branch names differ between repositories (D-008 wants the same name) | The owner created `-contract`, `-api` and `-web` branches, as issue #3 lists them. CI then finds no matching root branch and uses `main`, which works because the contract is merged first (Gate C) | Renaming the branches would no longer match issues #3 to #15 |
 | No Playwright test (the constitution wants one for each end-to-end flow) | This feature implements no flow of the diagram. Flow 1 brings Playwright in with issue #6, which has the first end-to-end test | Setting it up now costs time that 001 and Gate A need |
 | Sign-ins are not written to `audit_logs` (Principle VII) | People sign in with Supabase directly, so the backend does not see it happen. Supabase Auth keeps its own sign-in log. Issue #11 (production release) must decide whether to copy it | Recording the first request after a sign-in would only guess at the event, and would miss failed sign-ins |
-| **Needs approval**: `GET /session` and `GET /mock/locations` are removed inside `/api/v1`, and roles and location types get new names (Principle XII wants a new version for a breaking change) | D-022 covers only the error format. `GET /me` replaces these two. In 001 they work only with mock login, which production refuses, so no released client can depend on them | Keeping both would leave two sources for a person's access, one of them without location rules |

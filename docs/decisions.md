@@ -37,7 +37,7 @@ confirmed until its status here changes.
 | D-015 | Backup and recovery targets | **Pending confirmation** | Production go-live |
 | D-016 | Supabase configuration committed in the public frontend repo | **Pending confirmation** | Production go-live |
 | D-017 | Opening stock enters through an opening-stock document | Approved | — |
-| D-019 | Feature 001: Mock Auth & Frontend Foundation | Approved | — |
+| D-019 | Feature 001: Mock Auth & Frontend Foundation | Approved; cut down by D-029 | — |
 | D-020 | Operations Manual v2.0 is the source for detailed rules | Approved | — |
 | D-021 | Mock Phase ends with feature 002; mock login only in local and test | Approved | — |
 | D-022 | Errors use RFC 9457 `application/problem+json` | Approved | — |
@@ -47,6 +47,7 @@ confirmed until its status here changes.
 | D-026 | New Supabase project for feature 002 | Approved | — |
 | D-027 | Exceptions in the plan of feature 002 | Approved | — |
 | D-028 | Main buttons are blue | Approved | — |
+| D-029 | Feature 001 is trimmed and held off `main` | Approved | — |
 
 ## D-001: Browser data access goes only through FastAPI
 
@@ -331,8 +332,8 @@ confirmed until its status here changes.
   - The mock login from feature 001 stays as a development aid in the `local` and `test`
     environments. The backend refuses to start with it anywhere else.
 - **Migration**: feature 001 names its environments `development`, `test` and `production`. Feature
-  002 renames `development` to `local`, and its plan schedules that change. The in-memory mock
-  identities from 001 stay, for `local` and `test` only.
+  002 renames `development` to `local`, and its plan schedules that change. Feature 002 also adds the
+  mock identities, for `local` and `test` only (D-029).
 - **Still open**: D-002 and D-016 must be settled before production. Row Level Security on the
   existing Supabase tables must be checked before 002 stores data in that project (D-016).
 - **Recorded in**: constitution v3.0.0, Principle XIX and Technology Constraints → Mock login.
@@ -419,3 +420,19 @@ confirmed until its status here changes.
 - **Decided by**: project owner, 2027-01-02
 - **Decision**: the primary colour is the blue of Wireframes v3 (`#1a5fd0`). It replaces the teal that feature 001
   set.
+
+## D-029: Feature 001 is trimmed and held off `main`
+
+- **Status**: Approved
+- **Decided by**: project owner, 2027-01-02
+- **Context**: feature 002 would have replaced much of feature 001 at once: the mock session, the mock permissions and
+  the placeholder actions. Merging 001 alone would also have replaced the working demo on `main` with an empty shell.
+- **Decision**:
+  - Of the 51 tasks still open in feature 001, 37 are built in a trimmed form and 14 are closed. It delivers the shared
+    frontend shell and no API.
+  - The three placeholder actions (approve indent, dispense stock, manage users) are removed from the contract of
+    feature 002, together with the six permission codes that only the placeholder pages and actions used.
+  - Feature 002 is built on top of the branch `001-mock-auth-foundation`. Nothing from 001 or 002 is merged to `main` in
+    the code repositories until 002 has working Supabase sign-in and master data.
+  - The last version of the demo is marked with the tag `v0-legacy-demo` in both code repositories.
+- **Recorded in**: `specs/001-mock-auth-foundation/spec.md` and `tasks.md`, and `specs/002-master-data/plan.md`, Delivery Gates.

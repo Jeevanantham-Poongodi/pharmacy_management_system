@@ -1,5 +1,8 @@
 # Quickstart: Validate Mock Auth & Frontend Foundation
 
+> **Changed on 2027-01-02 (decision D-029).** The scenarios below need the mock backend, which is not built.
+> Use the gates in [tasks.md](tasks.md) (T063 to T065), and later the quickstart of feature 002.
+
 How to prove feature 001 works end to end. Data shapes are in [data-model.md](data-model.md),
 endpoints in [contracts/openapi.yaml](contracts/openapi.yaml), routes and expected sidebars in
 [contracts/ui-routes.md](contracts/ui-routes.md).

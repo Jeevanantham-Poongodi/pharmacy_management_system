@@ -1,5 +1,9 @@
 # Data Model: Mock Auth & Frontend Foundation
 
+> **Changed on 2027-01-02 (decision D-029).** The mock data in this file is not built. The browser state is:
+> `mockUserId`, `currentUser`, `permissions`, `locationId`, `sidebarCollapsed` and `signOutReason`. Everything else
+> follows `specs/002-master-data/contracts/openapi.yaml`.
+
 All data is seeded and held in backend memory (Mock Phase). Field names are identical in the
 Pydantic models, the TypeScript types and [contracts/openapi.yaml](contracts/openapi.yaml).
 

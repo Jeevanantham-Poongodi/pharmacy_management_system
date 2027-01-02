@@ -1,5 +1,8 @@
 # UI Contract: Routes and Permissions
 
+> **Changed on 2027-01-02 (decision D-029).** Only these routes are built: `/login`, `/dashboard` (Home),
+> `/no-access` and Not Found. Home is the only sidebar link. The list of expected sidebars is history.
+
 The route table in `PMS-frontend/src/routes/routeConfig.ts` is the single source for protected
 pages, sidebar links and their order (FR-011, FR-017). Access is decided by permission code only.
 

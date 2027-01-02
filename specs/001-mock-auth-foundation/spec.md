@@ -30,6 +30,27 @@ updates navigation and action buttons without a page reload."
 
 ## User Scenarios & Testing *(mandatory)*
 
+### Scope change of 2027-01-02 (decision D-029)
+
+This section overrides the rest of the document where they differ. The feature is cut down to the shared frontend
+shell that feature 002 needs. Mock-only parts that 002 would replace at once are not built.
+
+| Requirements | Now |
+| --- | --- |
+| FR-001 to FR-005, FR-015, FR-024 to FR-026, FR-032 | Not built here. Feature 002 delivers people, access and sign-in in the backend. The health check is unchanged |
+| FR-008, FR-009, FR-023 | Changing location stays. Switching to another user is dropped: sign out and in again |
+| FR-006 | The sign-in screen takes a mock user id. It does not list the users |
+| FR-016 | The header has no switch-user control |
+| FR-017 | The sidebar starts with Home. Each later feature adds its own pages |
+| FR-022 | Dropped, with the placeholder pages and buttons |
+| FR-027 | Types match `specs/002-master-data/contracts/openapi.yaml` |
+| FR-029 | The browser also remembers the mock user id |
+| FR-007, FR-010 to FR-014, FR-018 to FR-021, FR-028, FR-030, FR-031 | Unchanged |
+| SC-002, SC-003 | Dropped. Feature 002 tests access for every role |
+| SC-001, SC-004 to SC-007 | Unchanged, checked with simulated answers |
+
+The feature stays on its own branch and is not merged to `main` before feature 002 is ready.
+
 This feature is the foundation every later pharmacy flow builds on. It runs in the
 constitution's **Mock Phase**: there is no real sign-in and no database. People act as one of a
 fixed set of mock users, so that access control can be built and tested before real sign-in

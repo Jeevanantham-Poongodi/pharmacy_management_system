@@ -683,8 +683,8 @@ Every record belongs to one hospital. [D-006]
 
 **Dependencies**
 
-- Feature 001 supplies the shared layout, page guard and mock login. It is not finished, and it must be
-  merged into the 002 branches before this feature's screens are built.
+- Feature 001, trimmed by D-029, supplies the shared layout, page guard and sign-in screen. The 002
+  branches are built on top of it. The mock identities in the backend are part of this feature.
 - People's sign-in accounts are created in the sign-in service and registered in the PMS by setup.
 - D-016 is open. Access rules on the existing data store must be checked before this feature stores data
   there.
