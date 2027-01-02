@@ -107,7 +107,10 @@ The flow diagram requires an NDPS register entry and dual sign-off before a narc
 Schedule X medicine is dispensed: `F3:"Narcotic or Schedule X?"` → `F3:"NDPS register entry,
 dual sign-off"` → `F3:"Dispense from earliest-expiry batch"`.
 
-- Items MUST carry a narcotic / Schedule X classification so the system can apply this branch.
+- Items MUST carry a schedule. The system derives one read-only "controlled" flag from it: true
+  for narcotic, psychotropic and Schedule X items, false for all others. It MUST NOT be typed in
+  or stored separately from the schedule (decision D-024). This branch applies to every
+  controlled item.
 - The dispense MUST NOT post until the register entry exists and two different authenticated
   users have signed off (Principle V).
 - The register entry, both sign-offs, the stock posting and their audit entries MUST commit in
@@ -204,7 +207,7 @@ roles, configuration and the audit trail.
   API contracts at the HTTP boundary (Principle XII). Synchronous calls are the default. An
   asynchronous mechanism (queue, events) is a technology change and needs an amendment.
 - The frontend MUST keep the same separation: API clients, state and business-free UI
-  components.
+  components, as set out in Principles XVI (state), XVII (UI) and XVIII (access control).
 
 **Rationale**: All five flows move the same stock. One shared ledger and allocation engine keeps
 stock consistent across them. Clear boundaries let several developers work in parallel without
@@ -215,11 +218,15 @@ breaking each other.
 - APIs MUST be REST over JSON, under `/api/v1`.
 - Every request and response MUST be validated with Pydantic models. Invalid input MUST be
   rejected with a 4xx response before any domain logic runs.
+- The backend Pydantic models and the frontend TypeScript interfaces MUST both match the
+  contract exactly (Principle XIX).
 - The OpenAPI contract in `specs/NNN-feature/contracts/` is the source of truth. It MUST be
   agreed before backend and frontend work on it starts. The running service MUST match it,
   checked by contract tests.
-- Errors MUST use one envelope: `{"error": {"code", "message", "details", "request_id"}}`, with
-  stable machine-readable codes.
+- Errors MUST use one format: RFC 9457 problem details, sent as `application/problem+json`
+  (decision D-022). Every error MUST carry `type`, `title`, `status`, `detail` and `instance`,
+  plus two extension members: `code` (stable and machine-readable) and `request_id`. Errors
+  about fields or rows MUST list each one in an `errors` extension member.
 - **Idempotency**: every request that posts a stock document, records an approval or signs an
   NDPS entry MUST carry an `Idempotency-Key` header. A missing key MUST be rejected.
   - A key is scoped to the hospital, the authenticated user and the operation.
@@ -250,7 +257,7 @@ double-click or network retry from issuing stock twice.
   and the database MUST reject any negative balance, so concurrent requests can never issue
   more than is available.
 - Exceptions MUST NOT be swallowed. Every failure MUST be logged with its request ID and returned
-  to the user as a clear error (Principle XII envelope). Internal details and patient data MUST
+  to the user as a clear error (Principle XII format). Internal details and patient data MUST
   NOT appear in user-facing messages.
 
 **Rationale**: A half-posted document corrupts stock in a way no reconciliation can explain.
@@ -270,6 +277,82 @@ that implements it and the tests that prove it.
 **Rationale**: Inspectors and the drug committee need to see why the system behaves as it does.
 Traceability also shows the team what a change affects.
 
+### XV. Strict TypeScript, Zero `any`
+
+The frontend MUST be fully and explicitly typed.
+
+- Every tsconfig that covers application code MUST set `"strict": true`.
+- `any` MUST NOT appear anywhere in the frontend codebase: not as an explicit annotation, not as
+  `as any`, not as `any[]` or `Record<string, any>`, and not implied by `@ts-ignore` or
+  `@ts-expect-error` used to silence a type error.
+- Values of unknown shape (parsed JSON, errors, third-party data) MUST be typed `unknown` and
+  narrowed before use.
+- Every component prop, state value and API response MUST have an explicit, named type.
+
+**Rationale**: `any` switches the type checker off exactly where data crosses a boundary, which is
+where pharmacy data errors start.
+
+### XVI. State Separation
+
+Each kind of state has exactly one home.
+
+- Server data (anything fetched from the API) MUST NOT be stored in Zustand. It lives in the
+  data-fetching layer (hooks or component state). Adopting a server-cache library is a
+  technology change and needs an amendment.
+- Zustand MUST hold client/UI state only, for example the signed-in user's role and permissions
+  as returned by the backend, the current location, and UI toggles.
+- Filters, sorting, search and pagination MUST live in URL parameters, so a view survives a
+  reload and can be shared as a link.
+
+**Rationale**: Copying server data into a client store creates two sources of truth that drift
+apart; stock figures shown from a stale copy are unsafe.
+
+### XVII. Tailwind CSS + shadcn/ui Only
+
+- All UI MUST be built with Tailwind CSS utility classes and shadcn/ui components, or components
+  composed from them.
+- Other component or styling libraries (for example MUI, Ant Design, CSS-in-JS) MUST NOT be used.
+- Stylesheets MUST be limited to the Tailwind entry file and theme tokens; ad-hoc CSS files MUST
+  NOT be added.
+
+**Rationale**: One design system keeps screens consistent and keeps the bundle small.
+
+### XVIII. Centralized RBAC in the UI
+
+- Every protected route MUST pass through one central route guard that checks the user's
+  permissions before rendering.
+- Action buttons and controls MUST be rendered only when the user holds the permission for the
+  action. Checks MUST use permission codes, not role names.
+- Hiding in the UI is a convenience only. The backend MUST still authorise every request
+  (Principle V, Technology Constraints → Tenant isolation).
+
+**Rationale**: One guard is one place to review; scattered checks are where access bugs hide.
+
+### XIX. Contract-Matched Models and Mocks
+
+- FastAPI request and response models (Pydantic) MUST match the frontend TypeScript interfaces
+  exactly: field names, types, optionality and enum values, both mirrored from the OpenAPI
+  contract (Principle XII remains the source of truth).
+- Business data MUST be held in the database, not in in-memory structures (decision D-021).
+  In-memory data is allowed only for the mock login's seeded identities (Technology Constraints →
+  Mock login) and inside automated tests.
+- A mock or test double MUST match the contract and MUST honour the same domain rules as the code
+  it stands in for, including `hospital_id` on every record.
+
+**Rationale**: When both sides mirror one contract, frontend and backend can be built and tested
+separately. A mock that skips the rules hides defects until real data arrives.
+
+### XX. Verification Gate
+
+- A task MUST NOT be marked complete until `npx tsc -b --noEmit`, run in `PMS-frontend`, passes
+  with zero errors. (`-b` follows the tsconfig project references; plain `tsc --noEmit` checks no
+  files in this setup.)
+- The task's own tests and lint MUST also pass: ruff and pytest for the backend, oxlint and
+  Vitest for the frontend.
+
+**Rationale**: A type error found at the end of a feature is much more expensive than one found
+at the end of a task.
+
 ## Regulatory & Domain Constraints
 
 - The system is intended for hospitals in India. Laws likely to apply include the Drugs and
@@ -284,6 +367,10 @@ Traceability also shows the team what a change affects.
   requirements before production go-live (decision D-004, pending sign-off).
 - Every date-sensitive rule (expiry, alert windows, register periods) MUST use a single
   configured hospital time zone (default Asia/Kolkata). Timestamps MUST be stored unambiguously.
+- Money, rates and quantities MUST be held, calculated and compared as exact decimals, never as
+  binary floating-point numbers. This applies in the backend, the database, the API and the
+  frontend. Value bands MUST use `<=` on the exact amount, so no value falls between two bands
+  (decision D-023).
 - Registers and reports MUST be reproducible for any past date from the ledger and audit trail.
 - Deleting master data (items, batches, suppliers, locations) that has ledger history MUST NOT
   be possible. Only deactivation is allowed.
@@ -294,22 +381,32 @@ Traceability also shows the team what a change affects.
 
 ## Business-Process Reference
 
-The flow diagram **Hospital_Pharmacy_System_Flow_v2**, stored at
-`docs/flows/Hospital_Pharmacy_System_Flow_v2.pdf`, is the **primary business-process reference**
-for this system (decision D-010). No other document defines business workflows. The earlier
-process manual is retired and MUST NOT be used as a source.
+Two documents define how the pharmacy works (decisions D-010 and D-020):
+
+- **Process flow**: the flow diagram **Hospital_Pharmacy_System_Flow_v2**, stored at
+  `docs/flows/Hospital_Pharmacy_System_Flow_v2.pdf`. It decides which steps, decisions and
+  outcomes exist, and their order.
+- **Detailed rules**: the **Process & Operations Manual, version 2.0** (document number
+  PMS-OPS-MAN-002), which is built on that diagram. It decides the fields, limits, roles,
+  validations and records behind each step. It is an internal controlled copy, so it is not
+  stored in this repository and MUST NOT be published with it.
+
+No other document defines business workflows. Version 1.0 of the manual MUST NOT be used.
 
 - **Citing the diagram**: requirements cite diagram nodes as `F<flow>:"<exact node label>"`, for
   example `F1:"Formulary item?"` or `F3:"NDPS register entry, dual sign-off"`. The labels are
   fixed in v2 of the diagram, so these references are stable.
-- **Gaps**: where the diagram does not show a business rule, the spec MUST record the gap. It
+- **Citing the manual**: requirements cite sections as `§<number>`, for example `§4.1`.
+- **Gaps**: where neither document gives a business rule, the spec MUST record the gap. It
   MUST NOT invent the rule. A gap is raised as a clarification question when it blocks a safe
   decision; otherwise it is recorded as an open item or a named assumption.
-- **Conflicts**: if the diagram conflicts with an approved engineering or security constraint
-  (this constitution or an approved decision), neither silently overrides the other. The spec
-  MUST mark the affected requirement **BLOCKED: conflict**, describe both sides, and raise it for
-  clarification. Work on that requirement stops until it is resolved.
-- **Engineering constraints still apply where the diagram is silent**: every "stock" box is a
+- **Conflicts**: if the diagram and the manual disagree, or either conflicts with an approved
+  engineering or security constraint (this constitution or an approved decision), none silently
+  overrides the other. The spec MUST mark the affected requirement **BLOCKED: conflict**, describe
+  both sides, and raise it for clarification. Work on that requirement stops until it is resolved.
+- **Pending decisions stay pending**: a rule in the manual does not close a decision that
+  `docs/decisions.md` lists as pending. Only a change to that register does.
+- **Engineering constraints still apply where both documents are silent**: every "stock" box is a
   posted document (Principle II), every approval node is a segregated approval (Principle V), and
   every quarantine box is a move to a quarantine location (Principle III).
 
@@ -352,17 +449,18 @@ Rules that apply across the flows:
   purpose under Principle X. Access is limited to the roles that handle recalls, and every trace
   is audited.
 
-**Rationale**: One pharmacy-owned diagram keeps every spec tied to how the hospital works.
-Recording gaps and conflicts openly stops rules from being invented.
+**Rationale**: One pharmacy-owned diagram and its manual keep every spec tied to how the hospital
+works. Recording gaps and conflicts openly stops rules from being invented.
 
 ## Technology Constraints
 
 - **Repositories**: three Git repositories, with matching feature branch names (`NNN-short-name`)
   in each:
   - root specs repo: `.specify/`, `.claude/`, `specs/`, `docs/`;
-  - **PMS-backend** (`backend/`);
-  - **PMS-frontend** (`frontend/`).
-- **Frontend**: React 19 + TypeScript (strict mode), built with Vite.
+  - **PMS-backend** (submodule folder `PMS-backend/`);
+  - **PMS-frontend** (submodule folder `PMS-frontend/`).
+- **Frontend**: React 19 + TypeScript (strict mode, Principle XV), built with Vite. UI with
+  Tailwind CSS + shadcn/ui (Principle XVII); client/UI state with Zustand (Principle XVI).
   - **Hosting is pending confirmation** (decision D-003). Vercel is a candidate, not a decision.
     The frontend host is decided separately from the backend's Docker/EC2 deployment.
   - On any host, the frontend MUST NOT hold privileged credentials, and MUST NOT persist patient
@@ -417,7 +515,7 @@ Recording gaps and conflicts openly stops rules from being invented.
   - **Logs** MUST NOT contain secrets, tokens or patient identifiers beyond pseudonymous IDs.
 - **Coding standards**:
   - Python: PEP 8, enforced with ruff (lint and format); type hints on all public functions.
-  - TypeScript: strict mode, linted with oxlint; no `any` without a comment explaining why.
+  - TypeScript: strict mode, linted with oxlint; no `any` at all (Principle XV).
   - Names follow each language's convention. Domain terms (GRN, indent, FEFO, NDPS) MUST match
     the flow diagram's wording.
 - **Testing**:
@@ -427,6 +525,16 @@ Recording gaps and conflicts openly stops rules from being invented.
 - **Technology changes**: adding or replacing a language, framework, hosting provider, database,
   auth provider, messaging mechanism or test framework requires a constitution amendment (see
   Governance).
+- **Mock login** (decision D-021): the Mock Phase of v2.0.0 ended with this version. Stored data,
+  migrations, database transactions, Row Level Security and Supabase Auth apply in full.
+  - The mock login and user switcher from feature 001 MAY be used in the `local` and `test`
+    environments only. The backend MUST refuse to start with mock login enabled in any other
+    environment, and production builds of the frontend MUST NOT contain it.
+  - The mock login selects one of a seeded set of fictional users, each with fixed roles and
+    permissions, so segregation-of-duties checks by user identity (Principle V) stay meaningful.
+  - The backend MUST identify the user and authorise every request in the same way for mock and
+    real sign-in.
+  - Real patient or vendor data MUST NOT be used in the `local` and `test` environments.
 
 **Rationale**: Routing every write through one backend keeps Principles II, V, VI, VII and XIII
 enforceable in one place. RLS limits the damage if a key leaks or a policy is missed. Keeping
@@ -443,7 +551,7 @@ the region as configuration lets it be corrected without code changes once it is
   decisions it relies on. Plans MUST map each implemented branch to its tests (Principle IX),
   written in the mandated tools: pytest, Vitest + React Testing Library, and Playwright. Each
   end-to-end path through a flow MUST have a Playwright test.
-- The plan's **Constitution Check** gate MUST evaluate Principles I–XIV, the Business-Process
+- The plan's **Constitution Check** gate MUST evaluate Principles I–XX, the Business-Process
   Reference and the Technology Constraints explicitly. Any deviation MUST be recorded in the
   plan's Complexity Tracking with a justification and an approver.
 - Specs and plans are reviewed as pull requests in the root repo and need the project owner's
@@ -455,13 +563,23 @@ the region as configuration lets it be corrected without code changes once it is
   - business rules sit in the domain layer,
   - posting endpoints require an idempotency key and run in one transaction,
   - every new table has RLS enabled and a `hospital_id`,
+  - money, rates and quantities are exact decimals,
+  - mock login cannot be enabled outside `local` and `test`,
   - hospital scope comes from the authenticated user, not from the client,
   - no thresholds are hard-coded,
   - SoD checks compare user identity,
   - audit entries are written for new actions,
-  - patient fields are role-restricted, and logs hold no secrets or patient identifiers.
-- CI MUST block merges when tests fail, lint fails, a contract test fails, ledger/audit
-  immutability tests fail, a required negative test is missing, or a table lacks RLS.
+  - patient fields are role-restricted, and logs hold no secrets or patient identifiers,
+  - the frontend contains no `any` (Principle XV),
+  - no server data is stored in Zustand, and filters, sorting and pagination live in the URL
+    (Principle XVI),
+  - UI uses only Tailwind CSS and shadcn/ui (Principle XVII),
+  - every protected route is behind the central route guard and every action control is
+    permission-gated (Principle XVIII),
+  - Pydantic models match the frontend TypeScript interfaces and the contract (Principle XIX).
+- CI MUST block merges when tests fail, lint fails, `npx tsc -b --noEmit` fails (Principle XX), a
+  contract test fails, ledger/audit immutability tests fail, a required negative test is missing,
+  or a table lacks RLS.
 - **Decisions**: project decisions and their status are recorded in `docs/decisions.md`. A
   decision marked pending MUST NOT be described as confirmed in any spec, plan or document.
 - **Production go-live gate**: production go-live MUST NOT happen while any of these are open:
@@ -482,7 +600,8 @@ the region as configuration lets it be corrected without code changes once it is
   once the project owner names them and records it in `docs/decisions.md`. Adding or replacing
   technology (see Technology Constraints) is an amendment. So is changing the flow diagram: a new
   version (for example v3) MUST be committed alongside the amendment, and the version it replaces
-  MUST be kept in the repository.
+  MUST be kept in the repository. Moving to a new version of the Operations Manual is also an
+  amendment, and it MUST name the new version.
 - **Versioning** follows semantic versioning:
   - MAJOR: a principle or governance rule is removed or redefined incompatibly.
   - MINOR: a principle or section is added, or guidance is materially expanded.
@@ -491,4 +610,4 @@ the region as configuration lets it be corrected without code changes once it is
 - **Compliance review**: every plan and pull request MUST verify compliance with this
   constitution.
 
-**Version**: 1.0.0 (draft, not ratified) | **Ratified**: pending | **Last Amended**: 2026-10-22
+**Version**: 3.0.0 (draft, not ratified) | **Ratified**: pending | **Last Amended**: 2027-01-02

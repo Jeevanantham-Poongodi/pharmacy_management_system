@@ -29,7 +29,7 @@ confirmed until its status here changes.
 | D-007 | Stock take is part of Foundation (001) | Approved | — |
 | D-008 | Three repositories with matching feature branches | Approved | — |
 | D-009 | Spec Kit set up again; constitution v1.3.0 retired | Approved | — |
-| D-010 | Flow diagram is the only business-process reference | Approved | — |
+| D-010 | Flow diagram is the only business-process reference | Approved; changed in part by D-020 | — |
 | D-011 | Whether FEFO overrides are allowed | **Pending confirmation** | FEFO override feature |
 | D-012 | Expiry-date boundary and any "do not dispense" window | **Pending confirmation** | Final rule at the expiry boundary (a temporary rule applies) |
 | D-013 | Allocation splits across batches in FEFO order | Approved | — |
@@ -37,6 +37,17 @@ confirmed until its status here changes.
 | D-015 | Backup and recovery targets | **Pending confirmation** | Production go-live |
 | D-016 | Supabase configuration committed in the public frontend repo | **Pending confirmation** | Production go-live |
 | D-017 | Opening stock enters through an opening-stock document | Approved | — |
+| D-019 | Feature 001: Mock Auth & Frontend Foundation | Approved; cut down by D-029 | — |
+| D-020 | Operations Manual v2.0 is the source for detailed rules | Approved | — |
+| D-021 | Mock Phase ends with feature 002; mock login only in local and test | Approved | — |
+| D-022 | Errors use RFC 9457 `application/problem+json` | Approved | — |
+| D-023 | ADR 3: approver level on role assignments; `<=` value bands | Approved | — |
+| D-024 | ADR 7: one derived `is_controlled` flag | Approved | — |
+| D-025 | Feature 002: Master Data | Approved | — |
+| D-026 | New Supabase project for feature 002 | Approved | — |
+| D-027 | Exceptions in the plan of feature 002 | Approved | — |
+| D-028 | Main buttons are blue | Approved | — |
+| D-029 | Feature 001 is trimmed and held off `main` | Approved | — |
 
 ## D-001: Browser data access goes only through FastAPI
 
@@ -174,6 +185,8 @@ confirmed until its status here changes.
     never invented. Conflicts with approved engineering constraints block the affected
     requirement until resolved.
 - **Recorded in**: constitution, Business-Process Reference.
+- **Update, 2027-01-02**: D-020 replaces the second point and part of the first. The diagram still
+  decides the process flow, and version 2.0 of the manual now supplies the detailed rules.
 
 ## D-011: Whether FEFO overrides are allowed
 
@@ -247,7 +260,19 @@ confirmed until its status here changes.
   access the database is decided in the Feature 001 plan (constitution, Tenant isolation).
 - **Options to decide**: confirm RLS is enabled on every table now; stop tracking `.env` and add a
   `.env.example`; rotate the project's API keys; decide whether to rewrite git history.
-- **No changes have been made.** `.env` files are not to be changed without approval.
+- **Update, 2026-12-24** (project owner): approved to stop tracking `PMS-frontend/.env` and to
+  ignore `.env` files there, keeping `.env.example`. This is task T014 of feature 001.
+  - The values stay in the git history, so untracking does not remove the exposure.
+  - Still open: confirm RLS on every table, rotate the keys, and decide whether to rewrite
+    history.
+- **Update, 2027-01-02** (project owner): the first migration of feature 002 enables Row Level Security on
+  all 12 new tables, with no policy for `anon`. The design also removes every table right from `anon`,
+  `authenticated` and `service_role`, because anyone who has the public key may be able to sign up and
+  then act as `authenticated`.
+  - Still open: the tables that earlier demo branches created in the existing Supabase project, rotating
+    the keys, and the git history. Feature 002 uses a new Supabase project (D-026), so the
+    exposed key cannot reach its data.
+- `.env` files are not to be changed without approval.
 
 ## D-017: Opening stock enters through an opening-stock document
 
@@ -258,3 +283,156 @@ confirmed until its status here changes.
 - **Decision**: an authorised user posts a one-time opening-stock document per location (item,
   batch, expiry, quantity). It is approved by a different user and audited like any other
   posting.
+
+## D-019: Feature 001: Mock Auth & Frontend Foundation
+
+- **Status**: Approved
+- **Decided by**: project owner, 2026-12-24
+- **Context**: the project is being rebuilt from a clean start under constitution v2.0.0. The
+  constitution requires each feature to trace to a flow of the diagram or to an approved decision.
+  Sign-in, access control and the app layout are not shown in the diagram, but every flow needs
+  them.
+- **Decision**: feature 001 (`001-mock-auth-foundation`) delivers the shared foundation: mock
+  sign-in with a user switcher, access control by permission code in the UI and the backend, the
+  shared layout, and an in-memory mock identity layer.
+- **Limits**:
+  - It implements no node of the flow diagram. Its flow pages and action buttons are placeholders
+    without business rules, and the diagram stays the only business-process source (D-010).
+  - It is limited to the Mock Phase. The mock sign-in is never available in a shared or production
+    environment.
+- **Recorded in**: `specs/001-mock-auth-foundation/spec.md`, Flow and Decision Traceability.
+- **Note on numbering**: D-018 is not reused. It was the demo-scope decision on the earlier
+  branches `002-flow-pages` to `004-presentation-ready`, which are not part of this rebuild.
+
+## D-020: Operations Manual v2.0 is the source for detailed rules
+
+- **Status**: Approved
+- **Decided by**: project owner, 2027-01-02
+- **Context**: D-010 retired the earlier process manual. The diagram shows steps and decisions but
+  not fields, limits or roles, so feature 002 could not be specified from it alone.
+- **Decision**:
+  - The Process & Operations Manual v2.0 (PMS-OPS-MAN-002), built on the flow diagram, supplies the
+    detailed rules: fields, limits, roles, validations and records. Specs cite it as `§<number>`.
+  - The flow diagram still decides which steps, decisions and outcomes exist, and their order.
+  - If the two disagree, the affected requirement is blocked until the project owner decides.
+  - A rule in the manual does not close a pending decision. D-004, D-011, D-012 and D-014 stay open.
+- **Storage**: the manual is an internal controlled copy and this repository is public, so the
+  manual is not committed here.
+- **Recorded in**: constitution v3.0.0, Business-Process Reference.
+
+## D-021: Mock Phase ends with feature 002; mock login only in local and test
+
+- **Status**: Approved
+- **Decided by**: project owner, 2027-01-02
+- **Context**: constitution v2.0.0 kept all data in memory and put Supabase on hold. Master data
+  must be stored, and access by role and location needs real identities.
+- **Decision**:
+  - Stored data, versioned migrations, database transactions, Row Level Security and Supabase Auth
+    apply again from feature 002.
+  - The mock login from feature 001 stays as a development aid in the `local` and `test`
+    environments. The backend refuses to start with it anywhere else.
+- **Migration**: feature 001 names its environments `development`, `test` and `production`. Feature
+  002 renames `development` to `local`, and its plan schedules that change. Feature 002 also adds the
+  mock identities, for `local` and `test` only (D-029).
+- **Still open**: D-002 and D-016 must be settled before production. Row Level Security on the
+  existing Supabase tables must be checked before 002 stores data in that project (D-016).
+- **Recorded in**: constitution v3.0.0, Principle XIX and Technology Constraints → Mock login.
+
+## D-022: Errors use RFC 9457 `application/problem+json`
+
+- **Status**: Approved
+- **Decided by**: project owner, 2027-01-02
+- **Decision**: every error response uses RFC 9457 problem details, with the extension members
+  `code` and `request_id`, and `errors` for a list of field or row errors. It replaces the
+  `{"error": {...}}` envelope.
+- **Migration**: the existing backend, the frontend client and the contract of feature 001 use the
+  old envelope. No version has been released to outside users, so the format changes within
+  `/api/v1`. The plan of feature 002 schedules the change in all three repositories together.
+- **Recorded in**: constitution v3.0.0, Principle XII.
+
+## D-023: ADR 3: approver level on role assignments; `<=` value bands
+
+- **Status**: Approved
+- **Decided by**: project owner, 2027-01-02
+- **Context**: the approval matrix (§4.7) names a Finance manager, a Head of Finance and a Medical
+  Superintendent, but the role catalogue (§3.1) has only "Finance approver". Its bands also leave a
+  gap between ₹1,00,000 and ₹1,00,001.
+- **Decision**:
+  - Each assignment of a role to a user at a location can carry an approver level.
+  - A band applies when the amount is `<=` its upper limit and above the limit of the band before
+    it. Amounts are exact decimals. For example, ₹1,00,000.50 falls in the Head of Finance band.
+- **Recorded in**: constitution v3.0.0, Regulatory & Domain Constraints. Full record:
+  [ADR 3](decisions/ADR-003-approver-level-and-value-bands.md).
+
+## D-024: ADR 7: one derived `is_controlled` flag
+
+- **Status**: Approved
+- **Decided by**: project owner, 2027-01-02
+- **Context**: the diagram asks `F3:"Narcotic or Schedule X?"`, but Chapter 11 of the manual also
+  covers psychotropic substances such as midazolam.
+- **Decision**: an item is controlled when its schedule is narcotic, psychotropic or Schedule X. The
+  flag is derived from the schedule and is never typed in. Schedule H1 is not controlled; it needs a
+  register entry, which a later feature delivers.
+- **Limits**: this settles which items are controlled. Which movements beyond dispensing need a
+  register entry or two signatures stays with the compliance owner (D-004).
+- **Recorded in**: constitution v3.0.0, Principle VI. Full record:
+  [ADR 7](decisions/ADR-007-derived-controlled-flag.md).
+
+## D-025: Feature 002: Master Data
+
+- **Status**: Approved
+- **Decided by**: project owner, 2027-01-02
+- **Context**: every flow reads items, vendors, rate contracts, locations, approval rules and user
+  access, but the diagram does not show how they are maintained.
+- **Decision**: feature 002 (`002-master-data`) delivers master data, access by role and location,
+  approval rules, document numbering, the audit trail for master data, and item import.
+  - The administrator adds and ends people's assignments on screen.
+  - Approval rules are loaded from the defaults in §4.7 and can only be viewed.
+- **Limits**: no batches or stock (003), no requisitions or purchase orders (004), no vendor bank
+  details, no change-request workflow (§4.9), no reorder calculation, and no real patient or vendor
+  data.
+- **Recorded in**: `specs/002-master-data/spec.md`.
+
+## D-026: New Supabase project for feature 002
+
+- **Status**: Approved
+- **Decided by**: project owner, 2027-01-02
+- **Decision**: feature 002 and later features use a new Supabase project, with public sign-up turned off. The
+  earlier project, whose public key is in git history, is not used for them.
+- **Rule**: the new project's keys and passwords stay out of every repository.
+- **To record when it exists**: its region (D-002).
+- **Still open in D-016**: what happens to the old project and its keys.
+
+## D-027: Exceptions in the plan of feature 002
+
+- **Status**: Approved
+- **Decided by**: project owner, 2027-01-02
+- **Decision**: three exceptions, for feature 002:
+  1. The branch names differ for each repository: `002-master-data-contract`, `002-master-data-api` and
+     `002-master-data-web` (exception to D-008).
+  2. Playwright starts with Flow 1, not with this feature.
+  3. Supabase Auth keeps the sign-in log. `audit_logs` records changes to data.
+- **Recorded in**: `specs/002-master-data/plan.md`, Complexity Tracking.
+
+## D-028: Main buttons are blue
+
+- **Status**: Approved
+- **Decided by**: project owner, 2027-01-02
+- **Decision**: the primary colour is the blue of Wireframes v3 (`#1a5fd0`). It replaces the teal that feature 001
+  set.
+
+## D-029: Feature 001 is trimmed and held off `main`
+
+- **Status**: Approved
+- **Decided by**: project owner, 2027-01-02
+- **Context**: feature 002 would have replaced much of feature 001 at once: the mock session, the mock permissions and
+  the placeholder actions. Merging 001 alone would also have replaced the working demo on `main` with an empty shell.
+- **Decision**:
+  - Of the 51 tasks still open in feature 001, 37 are built in a trimmed form and 14 are closed. It delivers the shared
+    frontend shell and no API.
+  - The three placeholder actions (approve indent, dispense stock, manage users) are removed from the contract of
+    feature 002, together with the six permission codes that only the placeholder pages and actions used.
+  - Feature 002 is built on top of the branch `001-mock-auth-foundation`. Nothing from 001 or 002 is merged to `main` in
+    the code repositories until 002 has working Supabase sign-in and master data.
+  - The last version of the demo is marked with the tag `v0-legacy-demo` in both code repositories.
+- **Recorded in**: `specs/001-mock-auth-foundation/spec.md` and `tasks.md`, and `specs/002-master-data/plan.md`, Delivery Gates.
