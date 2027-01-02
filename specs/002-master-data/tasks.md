@@ -337,6 +337,7 @@ demo.
 - [ ] T069 Build on 001: in `PMS-frontend/`, copy `.env` to a safe place outside the repository, run `git switch 002-master-data-web`, `git rebase 001-mock-auth-foundation` and `npm ci`, put `.env` back, then run all gates to confirm a green start
 - [ ] T070 Inspect `PMS-frontend/src/components/ui/`: list the files and read their exports. Then add only what is missing of sheet, table, tabs, textarea, checkbox, popover, command, pagination and breadcrumb with `npx shadcn@latest add`
   - Match 001's `new-york` style and the single `radix-ui` package. Remove any `any`. Add no CSS file
+  - The tool now imports `cn` from an npm package of the same name. Change that import to `@/lib/utils`, and remove the package
   - Correct the table in `specs/002-master-data/plan.md` (Gate A) if the real list differs
 - [ ] T071 [P] Change the primary colour from teal to blue in `PMS-frontend/src/index.css` (decision D-028)
   - `--primary` and `--ring`: from `oklch(0.511 0.096 186.391)` to `oklch(0.514 0.187 260.272)`, with the comment `/* blue, #1a5fd0, Wireframes v3 */`

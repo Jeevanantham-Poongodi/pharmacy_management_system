@@ -114,69 +114,69 @@ history (commit `3544143`).
 
 ## Phase 2: Foundation (frontend)
 
-- [ ] T027 [P] Create `PMS-frontend/src/types/auth.ts` (`Role`, `PermissionCode`, `ApproverLevel`, `LocationType`, `LocationRef`, `UserRef`, `MeAssignment`, `Me`, and the client-only `CurrentUser` with `id`, `display_name` and `roles`) and `PMS-frontend/src/types/api.ts` (`Health`, `Problem`, `ProblemError`), with the names and values of 002's contract
-- [ ] T028 [P] Create `PMS-frontend/src/config/mockPhase.ts` with `MOCK_AUTH_ENABLED = import.meta.env.MODE !== 'production'` and `MOCK_USER_HEADER = 'X-Mock-User-Id'`. The header name may only be used behind the flag
-- [ ] T029 Write `PMS-frontend/tests/authStore.test.ts`
+- [X] T027 [P] Create `PMS-frontend/src/types/auth.ts` (`Role`, `PermissionCode`, `ApproverLevel`, `LocationType`, `LocationRef`, `UserRef`, `MeAssignment`, `Me`, and the client-only `CurrentUser` with `id`, `display_name` and `roles`) and `PMS-frontend/src/types/api.ts` (`Health`, `Problem`, `ProblemError`), with the names and values of 002's contract
+- [X] T028 [P] Create `PMS-frontend/src/config/mockPhase.ts` with `MOCK_AUTH_ENABLED = import.meta.env.MODE !== 'production'` and `MOCK_USER_HEADER = 'X-Mock-User-Id'`. The header name may only be used behind the flag
+- [X] T029 Write `PMS-frontend/tests/authStore.test.ts`
   - `signIn`, `signOut` (with and without `'expired'`), `toggleSidebar`, and `setLocation`, which ignores a location that is not allowed
   - `refresh` with a new `/me` answer updates the permissions, and replaces a location that is no longer allowed
   - `signIn` starts with the sidebar collapsed below 768 px and expanded otherwise
   - The saved state has exactly the keys `mockUserId`, `currentUser`, `permissions`, `locationId`, `sidebarCollapsed` and `signOutReason`, and no list of locations (Principle XVI)
-- [ ] T030 Create `PMS-frontend/src/store/authStore.ts`: `useAuthStore` with Zustand `persist` on `sessionStorage`, key `pms-auth`. Makes T029 pass
-- [ ] T031 Update `PMS-frontend/tests/client.test.ts`: the client sends the headers given by `getHeaders`; calls `onUnauthorized` on a 401, but not on a 403 and not while signing in; and turns `application/problem+json` into an `ApiError` with `status`, `code`, `message`, `errors` and `requestId`
-- [ ] T032 Change `PMS-frontend/src/api/client.ts` to `createApiClient(baseUrl, getHeaders, onUnauthorized)`. Makes T031 pass
-- [ ] T033 Rewrite `PMS-frontend/src/api/index.ts` with the calls `health` and `me` only, keeping `resolveBaseUrl` and `describeError`. A 401 signs out with `'expired'`
-- [ ] T034 [P] Create `PMS-frontend/src/hooks/useApiQuery.ts`: `useApiQuery(key, load)` returning `{ status, data, error, reload }`, with a test in `PMS-frontend/tests/useApiQuery.test.tsx` for loading, success, error, reload, a new `key`, and a late answer for the previous key
-- [ ] T035 Write `PMS-frontend/tests/permissions.test.ts`: `hasPermission`, and `firstPermittedPath` with and without `dashboard.view`
-- [ ] T036 Create `PMS-frontend/src/pages/HomePage.tsx`, with a title and a short text in a shadcn `Card`. Other pages come with their own features
-- [ ] T037 Create `PMS-frontend/src/routes/routeConfig.ts` (one readonly table, with Home only), `PMS-frontend/src/routes/lazyPage.tsx` (loads a page again after a failed download) and `PMS-frontend/src/lib/permissions.ts`. Makes T035 pass
-- [ ] T038 Create the guard in `PMS-frontend/src/components/auth/ProtectedRoute.tsx`, and `PMS-frontend/src/components/layout/RouteLoading.tsx` and `PMS-frontend/src/components/layout/RouteErrorBoundary.tsx` (a general message and Retry, no internal details)
-- [ ] T039 Create `PMS-frontend/src/components/layout/AppLayout.tsx` and the router in `PMS-frontend/src/routes/router.tsx`: `/login`; `/` behind the guard and the layout; errors shown inside the layout; one guarded route for each entry of the table
-- [ ] T040 Change `PMS-frontend/src/main.tsx` to `RouterProvider` plus the `Toaster`, and delete `PMS-frontend/src/App.tsx` and `PMS-frontend/tests/app.test.tsx`
+- [X] T030 Create `PMS-frontend/src/store/authStore.ts`: `useAuthStore` with Zustand `persist` on `sessionStorage`, key `pms-auth`. Makes T029 pass
+- [X] T031 Update `PMS-frontend/tests/client.test.ts`: the client sends the headers given by `getHeaders`; calls `onUnauthorized` on a 401, but not on a 403 and not while signing in; and turns `application/problem+json` into an `ApiError` with `status`, `code`, `message`, `errors` and `requestId`
+- [X] T032 Change `PMS-frontend/src/api/client.ts` to `createApiClient(baseUrl, getHeaders, onUnauthorized)`. Makes T031 pass
+- [X] T033 Rewrite `PMS-frontend/src/api/index.ts` with the calls `health` and `me` only, keeping `resolveBaseUrl` and `describeError`. A 401 signs out with `'expired'`
+- [X] T034 [P] Create `PMS-frontend/src/hooks/useApiQuery.ts`: `useApiQuery(key, load)` returning `{ status, data, error, reload }`, with a test in `PMS-frontend/tests/useApiQuery.test.tsx` for loading, success, error, reload, a new `key`, and a late answer for the previous key
+- [X] T035 Write `PMS-frontend/tests/permissions.test.ts`: `hasPermission`, and `firstPermittedPath` with and without `dashboard.view`
+- [X] T036 Create `PMS-frontend/src/pages/HomePage.tsx`, with a title and a short text in a shadcn `Card`. Other pages come with their own features
+- [X] T037 Create `PMS-frontend/src/routes/routeConfig.ts` (one readonly table, with Home only), `PMS-frontend/src/routes/lazyPage.tsx` (loads a page again after a failed download) and `PMS-frontend/src/lib/permissions.ts`. Makes T035 pass
+- [X] T038 Create the guard in `PMS-frontend/src/components/auth/ProtectedRoute.tsx`, and `PMS-frontend/src/components/layout/RouteLoading.tsx` and `PMS-frontend/src/components/layout/RouteErrorBoundary.tsx` (a general message and Retry, no internal details)
+- [X] T039 Create `PMS-frontend/src/components/layout/AppLayout.tsx` and the router in `PMS-frontend/src/routes/router.tsx`: `/login`; `/` behind the guard and the layout; errors shown inside the layout; one guarded route for each entry of the table
+- [X] T040 Change `PMS-frontend/src/main.tsx` to `RouterProvider` plus the `Toaster`, and delete `PMS-frontend/src/App.tsx` and `PMS-frontend/tests/app.test.tsx`
 
 ## Phase 3: User Story 1 - Sign in, choose a location, sign out (Priority: P1)
 
 **Independent Test**: With a simulated `/me`, sign in, change location and sign out.
 
-- [ ] T041 [P] [US1] Write `PMS-frontend/tests/login.test.tsx`: a mock user id is typed and sent to `/me`; the requested page opens if permitted, otherwise the first permitted one, or `/no-access`; an unknown id, an unreachable server and an expired session each show a clear message; someone already signed in is sent on
-- [ ] T043 [US1] Create `PMS-frontend/src/pages/LoginPage.tsx`, with `input` and `label` added from shadcn/ui
-- [ ] T044 [P] [US1] Show "Sign-in is not available yet" on `PMS-frontend/src/pages/LoginPage.tsx` in production builds, which must not contain the mock sign-in code
-- [ ] T045 [US1] Create `PMS-frontend/src/components/layout/LocationSwitcher.tsx`: a shadcn `Select` with the allowed locations that it receives as a prop
-- [ ] T046 [US1] Create `PMS-frontend/src/components/layout/Header.tsx` (menu button, location, roles, name, sign out) and add it to `PMS-frontend/src/components/layout/AppLayout.tsx`, which loads `/me` once and checks a saved session with it
-- [ ] T047 [US1] Make `PMS-frontend/tests/login.test.tsx` pass, and write `PMS-frontend/tests/appLayout.test.tsx` for the header, the location switcher, sign-out and a saved session that is no longer valid
+- [X] T041 [P] [US1] Write `PMS-frontend/tests/login.test.tsx`: a mock user id is typed and sent to `/me`; the requested page opens if permitted, otherwise the first permitted one, or `/no-access`; an unknown id, an unreachable server and an expired session each show a clear message; someone already signed in is sent on
+- [X] T043 [US1] Create `PMS-frontend/src/pages/LoginPage.tsx` and the form in `PMS-frontend/src/components/auth/MockSignIn.tsx`, with `input` and `label` added from shadcn/ui
+- [X] T044 [P] [US1] Show "Sign-in is not available yet" on `PMS-frontend/src/pages/LoginPage.tsx` in production builds, which must not contain the mock sign-in code
+- [X] T045 [US1] Create `PMS-frontend/src/components/layout/LocationSwitcher.tsx`: a shadcn `Select` with the allowed locations that it receives as a prop
+- [X] T046 [US1] Create `PMS-frontend/src/components/layout/Header.tsx` (menu button, location, roles, name, sign out) and add it to `PMS-frontend/src/components/layout/AppLayout.tsx`, which loads `/me` once and checks a saved session with it
+- [X] T047 [US1] Make `PMS-frontend/tests/login.test.tsx` pass, and write `PMS-frontend/tests/appLayout.test.tsx` for the header, the location switcher, sign-out and a saved session that is no longer valid
 
 ## Phase 4: User Story 2 - One guard for every page (Priority: P1)
 
 **Independent Test**: Open pages by address while signed out, signed in, and signed in without the permission.
 
-- [ ] T048 [P] [US2] Write `PMS-frontend/tests/protectedRoute.test.tsx`: signed out → `/login` and back again; without the permission → Access Denied, with a link to a permitted page; no permission at all → `/no-access`; unknown address → Not Found inside the layout
-- [ ] T050 [US2] Create `PMS-frontend/src/pages/AccessDeniedPage.tsx`, `PMS-frontend/src/pages/NotFoundPage.tsx` and `PMS-frontend/src/pages/NoAccessPage.tsx`
-- [ ] T051 [US2] Show `AccessDeniedPage` in place from `PMS-frontend/src/components/auth/ProtectedRoute.tsx`, and add the `no-access` and `*` routes to `PMS-frontend/src/routes/router.tsx`
-- [ ] T052 [US2] Make `PMS-frontend/tests/protectedRoute.test.tsx` pass
+- [X] T048 [P] [US2] Write `PMS-frontend/tests/protectedRoute.test.tsx`: signed out → `/login` and back again; without the permission → Access Denied, with a link to a permitted page; no permission at all → `/no-access`; unknown address → Not Found inside the layout
+- [X] T050 [US2] Create `PMS-frontend/src/pages/AccessDeniedPage.tsx`, `PMS-frontend/src/pages/NotFoundPage.tsx` and `PMS-frontend/src/pages/NoAccessPage.tsx`
+- [X] T051 [US2] Show `AccessDeniedPage` in place from `PMS-frontend/src/components/auth/ProtectedRoute.tsx`, and add the `no-access` and `*` routes to `PMS-frontend/src/routes/router.tsx`
+- [X] T052 [US2] Make `PMS-frontend/tests/protectedRoute.test.tsx` pass
 
 ## Phase 5: User Story 3 - Navigation, loading and errors (Priority: P2)
 
 **Independent Test**: Compare the sidebar with the permissions held, then make a page load slowly and make one fail.
 
-- [ ] T053 [P] [US3] Write `PMS-frontend/tests/sidebar.test.tsx`: only permitted links; the current page is marked; an empty state; collapse and expand, kept while signed in
-- [ ] T054 [P] [US3] Write `PMS-frontend/tests/errorBoundary.test.tsx`: a page that throws, and a page whose download fails, show the error screen inside the layout without internal details, and Retry recovers both; a slow page shows the loading state
-- [ ] T055 [US3] Create `PMS-frontend/src/components/layout/Sidebar.tsx`. Below 768 px the collapsed sidebar leaves the content readable, and the menu button stays reachable
-- [ ] T056 [US3] Make `PMS-frontend/tests/sidebar.test.tsx` and `PMS-frontend/tests/errorBoundary.test.tsx` pass
+- [X] T053 [P] [US3] Write `PMS-frontend/tests/sidebar.test.tsx`: only permitted links; the current page is marked; an empty state; collapse and expand, kept while signed in
+- [X] T054 [P] [US3] Write `PMS-frontend/tests/errorBoundary.test.tsx`: a page that throws, and a page whose download fails, show the error screen inside the layout without internal details, and Retry recovers both; a slow page shows the loading state
+- [X] T055 [US3] Create `PMS-frontend/src/components/layout/Sidebar.tsx`. Below 768 px the collapsed sidebar leaves the content readable, and the menu button stays reachable
+- [X] T056 [US3] Make `PMS-frontend/tests/sidebar.test.tsx` and `PMS-frontend/tests/errorBoundary.test.tsx` pass
 
 ## Phase 6: User Story 4 - Permission-based controls (Priority: P2)
 
 **Independent Test**: Show a control with and without its permission.
 
-- [ ] T057 [P] [US4] Write `PMS-frontend/tests/permissionGate.test.tsx`: without the permission the control is absent, not disabled, and it goes away when the permissions change
-- [ ] T058 [US4] Create `PMS-frontend/src/components/auth/PermissionGate.tsx`
-- [ ] T060 [US4] Make `PMS-frontend/tests/permissionGate.test.tsx` pass
+- [X] T057 [P] [US4] Write `PMS-frontend/tests/permissionGate.test.tsx`: without the permission the control is absent, not disabled, and it goes away when the permissions change
+- [X] T058 [US4] Create `PMS-frontend/src/components/auth/PermissionGate.tsx`
+- [X] T060 [US4] Make `PMS-frontend/tests/permissionGate.test.tsx` pass
 
 ## Phase 7: Gates
 
-- [ ] T061 [P] Write `PMS-frontend/tests/contractTypes.test.ts`: examples of `Me` and `Problem` from 002's contract, checked with `satisfies`
-- [ ] T062 [P] Update `PMS-frontend/README.md` and `PMS-frontend/.env.example`: the code layout, the scripts and mock sign-in
-- [ ] T063 Run the frontend gates in `PMS-frontend/package.json`: `npx tsc -b --noEmit` (0 errors), `npm run lint` (0 findings) and `npm test` (all pass)
-- [ ] T064 Run the backend gates on the existing tests in `PMS-backend/tests/`: `pytest`, `ruff check .` and `ruff format --check .`
-- [ ] T065 Run `npm run build` in `PMS-frontend/`, and check that `PMS-frontend/dist/` contains no `X-Mock-User-Id` and none of the removed UI libraries
+- [X] T061 [P] Write `PMS-frontend/tests/contractTypes.test.ts`: examples of `Me` and `Problem` from 002's contract, checked with `satisfies`
+- [X] T062 [P] Update `PMS-frontend/README.md` and `PMS-frontend/.env.example`: the code layout, the scripts and mock sign-in
+- [X] T063 Run the frontend gates in `PMS-frontend/package.json`: `npx tsc -b --noEmit` (0 errors), `npm run lint` (0 findings) and `npm test` (all pass)
+- [X] T064 Run the backend gates on the existing tests in `PMS-backend/tests/`: `pytest`, `ruff check .` and `ruff format --check .`
+- [X] T065 Run `npm run build` in `PMS-frontend/`, and check that `PMS-frontend/dist/` contains no `X-Mock-User-Id` and none of the removed UI libraries
 - [ ] T067 (Owner) Push the branch when 002 is ready, confirm that `PMS-frontend/.github/workflows/ci.yml` and `PMS-backend/.github/workflows/ci.yml` pass, and make the checks required on `main` in GitHub
 
 ---
