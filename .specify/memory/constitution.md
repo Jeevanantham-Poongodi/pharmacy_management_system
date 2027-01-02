@@ -107,7 +107,10 @@ The flow diagram requires an NDPS register entry and dual sign-off before a narc
 Schedule X medicine is dispensed: `F3:"Narcotic or Schedule X?"` → `F3:"NDPS register entry,
 dual sign-off"` → `F3:"Dispense from earliest-expiry batch"`.
 
-- Items MUST carry a narcotic / Schedule X classification so the system can apply this branch.
+- Items MUST carry a schedule. The system derives one read-only "controlled" flag from it: true
+  for narcotic, psychotropic and Schedule X items, false for all others. It MUST NOT be typed in
+  or stored separately from the schedule (decision D-024). This branch applies to every
+  controlled item.
 - The dispense MUST NOT post until the register entry exists and two different authenticated
   users have signed off (Principle V).
 - The register entry, both sign-offs, the stock posting and their audit entries MUST commit in
@@ -220,8 +223,10 @@ breaking each other.
 - The OpenAPI contract in `specs/NNN-feature/contracts/` is the source of truth. It MUST be
   agreed before backend and frontend work on it starts. The running service MUST match it,
   checked by contract tests.
-- Errors MUST use one envelope: `{"error": {"code", "message", "details", "request_id"}}`, with
-  stable machine-readable codes.
+- Errors MUST use one format: RFC 9457 problem details, sent as `application/problem+json`
+  (decision D-022). Every error MUST carry `type`, `title`, `status`, `detail` and `instance`,
+  plus two extension members: `code` (stable and machine-readable) and `request_id`. Errors
+  about fields or rows MUST list each one in an `errors` extension member.
 - **Idempotency**: every request that posts a stock document, records an approval or signs an
   NDPS entry MUST carry an `Idempotency-Key` header. A missing key MUST be rejected.
   - A key is scoped to the hospital, the authenticated user and the operation.
@@ -252,7 +257,7 @@ double-click or network retry from issuing stock twice.
   and the database MUST reject any negative balance, so concurrent requests can never issue
   more than is available.
 - Exceptions MUST NOT be swallowed. Every failure MUST be logged with its request ID and returned
-  to the user as a clear error (Principle XII envelope). Internal details and patient data MUST
+  to the user as a clear error (Principle XII format). Internal details and patient data MUST
   NOT appear in user-facing messages.
 
 **Rationale**: A half-posted document corrupts stock in a way no reconciliation can explain.
@@ -323,19 +328,19 @@ apart; stock figures shown from a stale copy are unsafe.
 
 **Rationale**: One guard is one place to review; scattered checks are where access bugs hide.
 
-### XIX. Contract-Matched Backend Mocks
+### XIX. Contract-Matched Models and Mocks
 
 - FastAPI request and response models (Pydantic) MUST match the frontend TypeScript interfaces
   exactly: field names, types, optionality and enum values, both mirrored from the OpenAPI
   contract (Principle XII remains the source of truth).
-- While the Mock Phase is in effect (Technology Constraints → Mock Phase), the backend MUST hold
-  its data in in-memory data structures.
-- The mock MUST still honour the domain rules in behaviour: append-only ledger and audit lists,
-  all-or-nothing posting, FEFO order, segregation of duties by user identity, idempotency
-  semantics, and `hospital_id` on every record.
+- Business data MUST be held in the database, not in in-memory structures (decision D-021).
+  In-memory data is allowed only for the mock login's seeded identities (Technology Constraints →
+  Mock login) and inside automated tests.
+- A mock or test double MUST match the contract and MUST honour the same domain rules as the code
+  it stands in for, including `hospital_id` on every record.
 
-**Rationale**: A mock that matches the contract and the rules lets the frontend be built and
-tested now, and lets persistence replace the mock later without changing the API.
+**Rationale**: When both sides mirror one contract, frontend and backend can be built and tested
+separately. A mock that skips the rules hides defects until real data arrives.
 
 ### XX. Verification Gate
 
@@ -362,6 +367,10 @@ at the end of a task.
   requirements before production go-live (decision D-004, pending sign-off).
 - Every date-sensitive rule (expiry, alert windows, register periods) MUST use a single
   configured hospital time zone (default Asia/Kolkata). Timestamps MUST be stored unambiguously.
+- Money, rates and quantities MUST be held, calculated and compared as exact decimals, never as
+  binary floating-point numbers. This applies in the backend, the database, the API and the
+  frontend. Value bands MUST use `<=` on the exact amount, so no value falls between two bands
+  (decision D-023).
 - Registers and reports MUST be reproducible for any past date from the ledger and audit trail.
 - Deleting master data (items, batches, suppliers, locations) that has ledger history MUST NOT
   be possible. Only deactivation is allowed.
@@ -372,22 +381,32 @@ at the end of a task.
 
 ## Business-Process Reference
 
-The flow diagram **Hospital_Pharmacy_System_Flow_v2**, stored at
-`docs/flows/Hospital_Pharmacy_System_Flow_v2.pdf`, is the **primary business-process reference**
-for this system (decision D-010). No other document defines business workflows. The earlier
-process manual is retired and MUST NOT be used as a source.
+Two documents define how the pharmacy works (decisions D-010 and D-020):
+
+- **Process flow**: the flow diagram **Hospital_Pharmacy_System_Flow_v2**, stored at
+  `docs/flows/Hospital_Pharmacy_System_Flow_v2.pdf`. It decides which steps, decisions and
+  outcomes exist, and their order.
+- **Detailed rules**: the **Process & Operations Manual, version 2.0** (document number
+  PMS-OPS-MAN-002), which is built on that diagram. It decides the fields, limits, roles,
+  validations and records behind each step. It is an internal controlled copy, so it is not
+  stored in this repository and MUST NOT be published with it.
+
+No other document defines business workflows. Version 1.0 of the manual MUST NOT be used.
 
 - **Citing the diagram**: requirements cite diagram nodes as `F<flow>:"<exact node label>"`, for
   example `F1:"Formulary item?"` or `F3:"NDPS register entry, dual sign-off"`. The labels are
   fixed in v2 of the diagram, so these references are stable.
-- **Gaps**: where the diagram does not show a business rule, the spec MUST record the gap. It
+- **Citing the manual**: requirements cite sections as `§<number>`, for example `§4.1`.
+- **Gaps**: where neither document gives a business rule, the spec MUST record the gap. It
   MUST NOT invent the rule. A gap is raised as a clarification question when it blocks a safe
   decision; otherwise it is recorded as an open item or a named assumption.
-- **Conflicts**: if the diagram conflicts with an approved engineering or security constraint
-  (this constitution or an approved decision), neither silently overrides the other. The spec
-  MUST mark the affected requirement **BLOCKED: conflict**, describe both sides, and raise it for
-  clarification. Work on that requirement stops until it is resolved.
-- **Engineering constraints still apply where the diagram is silent**: every "stock" box is a
+- **Conflicts**: if the diagram and the manual disagree, or either conflicts with an approved
+  engineering or security constraint (this constitution or an approved decision), none silently
+  overrides the other. The spec MUST mark the affected requirement **BLOCKED: conflict**, describe
+  both sides, and raise it for clarification. Work on that requirement stops until it is resolved.
+- **Pending decisions stay pending**: a rule in the manual does not close a decision that
+  `docs/decisions.md` lists as pending. Only a change to that register does.
+- **Engineering constraints still apply where both documents are silent**: every "stock" box is a
   posted document (Principle II), every approval node is a segregated approval (Principle V), and
   every quarantine box is a move to a quarantine location (Principle III).
 
@@ -430,8 +449,8 @@ Rules that apply across the flows:
   purpose under Principle X. Access is limited to the roles that handle recalls, and every trace
   is audited.
 
-**Rationale**: One pharmacy-owned diagram keeps every spec tied to how the hospital works.
-Recording gaps and conflicts openly stops rules from being invented.
+**Rationale**: One pharmacy-owned diagram and its manual keep every spec tied to how the hospital
+works. Recording gaps and conflicts openly stops rules from being invented.
 
 ## Technology Constraints
 
@@ -448,9 +467,7 @@ Recording gaps and conflicts openly stops rules from being invented.
     data outside the approved data region, for example through server-side functions or caches.
 - **Backend**: Python 3.12, FastAPI, run in Docker. The image is built by GitHub Actions, stored
   in GHCR and deployed to AWS EC2. Moving to another AWS service or host is a technology change.
-- **Data, auth and files**: Supabase (PostgreSQL, Supabase Auth, Supabase Storage). During the
-  Mock Phase, Supabase data and Supabase Auth are on hold and a mock login is allowed (see Mock
-  Phase below).
+- **Data, auth and files**: Supabase (PostgreSQL, Supabase Auth, Supabase Storage).
   - Authentication uses Supabase Auth. The backend verifies the user's token on every request
     and enforces role × location access itself.
   - Schema changes MUST be versioned migration files in the backend repo. Manual schema changes
@@ -508,31 +525,16 @@ Recording gaps and conflicts openly stops rules from being invented.
 - **Technology changes**: adding or replacing a language, framework, hosting provider, database,
   auth provider, messaging mechanism or test framework requires a constitution amendment (see
   Governance).
-- **Mock Phase** (in effect from v2.0.0 until a later amendment introduces persistence):
-  - The backend holds all data in in-memory data structures (Principle XIX). Data is lost on
-    restart, and no real patient data may be used.
-  - These rules are **on hold** while the Mock Phase is in effect, and apply again when it ends:
-    - database-level enforcement of append-only ledger, register and audit rows (Principles II,
-      VI, VII); the mock enforces append-only in code instead;
-    - database transactions and row locks (Principle XIII); the mock uses an in-memory lock and
-      applies a change only when every part of it succeeds;
-    - the database uniqueness constraint backing idempotency keys (Principle XII); the mock keeps
-      the same idempotency behaviour in memory;
-    - Row Level Security, the "table without RLS fails CI" rule, and the service-role key rules;
-    - versioned database migrations;
-    - integration tests against the real persistence layer (Principle IX); they run against the
-      in-memory store instead.
-  - **Supabase Auth is on hold.** A mock login with a role switcher is allowed instead:
-    - the switcher selects one of a seeded set of in-memory mock users, each with fixed roles and
-      permissions, so segregation-of-duties checks by user identity (Principle V) stay
-      meaningful;
-    - the backend MUST still identify the user on every request (by a mock session or user
-      identifier) and authorise the request itself (Principles V and XVIII);
-    - the current mock user MAY be held in Zustand (Principle XVI);
-    - the mock login and role switcher MUST NOT be deployed to any shared or production
-      environment, and MUST be removed by the amendment that ends the Mock Phase.
-  - The production go-live gate (Development Workflow & Quality Gates) still applies; production
-    go-live cannot happen during the Mock Phase.
+- **Mock login** (decision D-021): the Mock Phase of v2.0.0 ended with this version. Stored data,
+  migrations, database transactions, Row Level Security and Supabase Auth apply in full.
+  - The mock login and user switcher from feature 001 MAY be used in the `local` and `test`
+    environments only. The backend MUST refuse to start with mock login enabled in any other
+    environment, and production builds of the frontend MUST NOT contain it.
+  - The mock login selects one of a seeded set of fictional users, each with fixed roles and
+    permissions, so segregation-of-duties checks by user identity (Principle V) stay meaningful.
+  - The backend MUST identify the user and authorise every request in the same way for mock and
+    real sign-in.
+  - Real patient or vendor data MUST NOT be used in the `local` and `test` environments.
 
 **Rationale**: Routing every write through one backend keeps Principles II, V, VI, VII and XIII
 enforceable in one place. RLS limits the damage if a key leaks or a policy is missed. Keeping
@@ -560,8 +562,9 @@ the region as configuration lets it be corrected without code changes once it is
   - the frontend reads no Supabase tables, views, RPC functions or storage (Supabase Auth only),
   - business rules sit in the domain layer,
   - posting endpoints require an idempotency key and run in one transaction,
-  - every new table has RLS enabled and a `hospital_id` (RLS on hold during the Mock Phase;
-    `hospital_id` still required on every mock record),
+  - every new table has RLS enabled and a `hospital_id`,
+  - money, rates and quantities are exact decimals,
+  - mock login cannot be enabled outside `local` and `test`,
   - hospital scope comes from the authenticated user, not from the client,
   - no thresholds are hard-coded,
   - SoD checks compare user identity,
@@ -576,7 +579,7 @@ the region as configuration lets it be corrected without code changes once it is
   - Pydantic models match the frontend TypeScript interfaces and the contract (Principle XIX).
 - CI MUST block merges when tests fail, lint fails, `npx tsc -b --noEmit` fails (Principle XX), a
   contract test fails, ledger/audit immutability tests fail, a required negative test is missing,
-  or a table lacks RLS (the RLS check is on hold during the Mock Phase).
+  or a table lacks RLS.
 - **Decisions**: project decisions and their status are recorded in `docs/decisions.md`. A
   decision marked pending MUST NOT be described as confirmed in any spec, plan or document.
 - **Production go-live gate**: production go-live MUST NOT happen while any of these are open:
@@ -597,7 +600,8 @@ the region as configuration lets it be corrected without code changes once it is
   once the project owner names them and records it in `docs/decisions.md`. Adding or replacing
   technology (see Technology Constraints) is an amendment. So is changing the flow diagram: a new
   version (for example v3) MUST be committed alongside the amendment, and the version it replaces
-  MUST be kept in the repository.
+  MUST be kept in the repository. Moving to a new version of the Operations Manual is also an
+  amendment, and it MUST name the new version.
 - **Versioning** follows semantic versioning:
   - MAJOR: a principle or governance rule is removed or redefined incompatibly.
   - MINOR: a principle or section is added, or guidance is materially expanded.
@@ -606,4 +610,4 @@ the region as configuration lets it be corrected without code changes once it is
 - **Compliance review**: every plan and pull request MUST verify compliance with this
   constitution.
 
-**Version**: 2.0.0 (draft, not ratified) | **Ratified**: pending | **Last Amended**: 2026-12-17
+**Version**: 3.0.0 (draft, not ratified) | **Ratified**: pending | **Last Amended**: 2027-01-02
