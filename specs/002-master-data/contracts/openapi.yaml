@@ -1,0 +1,2077 @@
+openapi: 3.1.0
+info:
+  title: PMS API - Master Data (feature 002)
+  version: 0.2.0
+  description: |
+    Source of truth for the API once feature 002 is merged. It replaces the contract of feature 001.
+
+    **Rules for every operation**
+    - Errors use one format: RFC 9457 `application/problem+json`, schema `Problem` (decision D-022).
+    - There is no DELETE operation. Records are deactivated or ended with PATCH (FR-056).
+    - A PATCH changes only the fields it contains. `null` clears an optional field. An unknown field is
+      refused with 422.
+    - A PATCH to a record carries the `version` it was read with. If the record has changed since then,
+      the answer is 409 `STALE_RECORD` (FR-057).
+    - Money, rates and quantities are decimal strings, never JSON numbers (decision D-023).
+    - "Permission" in an operation is the permission code it needs. 403 is returned when the person does
+      not hold it at the location concerned (FR-004).
+servers:
+  - url: http://localhost:8000/api/v1
+security:
+  - Supabase: []
+  - MockUser: []
+
+tags:
+  - name: system
+  - name: access
+  - name: items
+  - name: vendors
+  - name: rate-contracts
+  - name: locations
+  - name: approval-rules
+  - name: audit
+  - name: mock
+    description: Works only when APP_ENV is `local` or `test` and mock login is enabled.
+  - name: actions
+    description: Placeholders from feature 001. They change no data.
+
+paths:
+  /health:
+    get:
+      operationId: health
+      tags: [system]
+      security: []
+      responses:
+        "200":
+          description: API and database status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /me:
+    get:
+      operationId: getMe
+      tags: [access]
+      summary: The signed-in person, their assignments and permissions (FR-006)
+      description: >
+        Needs a valid sign-in only. A registered person without an active assignment gets empty lists. A
+        person who is not registered or is inactive gets 403 `NOT_REGISTERED`.
+      responses:
+        "200":
+          description: The signed-in person
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /users:
+    get:
+      operationId: listUsers
+      tags: [access]
+      summary: Find registered people to assign (FR-042)
+      description: "Permission: `person.view`."
+      parameters:
+        - { $ref: "#/components/parameters/Search" }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+      responses:
+        "200":
+          description: One page of people, by name
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserPage" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /role-assignments:
+    get:
+      operationId: listRoleAssignments
+      tags: [access]
+      summary: People at a location, or the locations of a person (FR-042)
+      description: >
+        Permission: `person.view`. With `location_id`, assignments that cover all locations are included.
+      parameters:
+        - name: location_id
+          in: query
+          schema: { $ref: "#/components/schemas/Id" }
+        - name: user_id
+          in: query
+          schema: { $ref: "#/components/schemas/Id" }
+        - name: include_ended
+          in: query
+          schema: { type: boolean, default: false }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+      responses:
+        "200":
+          description: One page of assignments
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RoleAssignmentPage" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createRoleAssignment
+      tags: [access]
+      summary: Give a person a role at a location (FR-002, FR-003, FR-042)
+      description: >
+        Permission: `person.manage`. 409 `DUPLICATE_ASSIGNMENT` when the same open assignment exists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoleAssignmentCreate" }
+      responses:
+        "201":
+          description: The new assignment
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RoleAssignment" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /role-assignments/{assignment_id}:
+    parameters:
+      - name: assignment_id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Id" }
+    patch:
+      operationId: updateRoleAssignment
+      tags: [access]
+      summary: Change the approver level or end an assignment (FR-007, FR-008, FR-043)
+      description: >
+        Permission: `person.manage`. Person, role and location are fixed: end the assignment and create
+        another. 409 `LAST_ADMIN` when it would leave no open administrator assignment.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoleAssignmentUpdate" }
+      responses:
+        "200":
+          description: The changed assignment
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RoleAssignment" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /items:
+    get:
+      operationId: listItems
+      tags: [items]
+      summary: Search and filter items (FR-017)
+      description: "Permission: `item.view`. Sorted by item code."
+      parameters:
+        - { $ref: "#/components/parameters/Search" }
+        - name: schedule
+          in: query
+          schema: { $ref: "#/components/schemas/Schedule" }
+        - { $ref: "#/components/parameters/ActiveFilter" }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+      responses:
+        "200":
+          description: One page of items
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemPage" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createItem
+      tags: [items]
+      summary: Add an item (FR-011, FR-012, FR-015)
+      description: "Permission: `item.manage`. 409 `DUPLICATE_ITEM` when the same item exists."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ItemCreate" }
+      responses:
+        "201":
+          description: The new item, with its generated code
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Item" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /items/picker:
+    get:
+      operationId: pickItems
+      tags: [items]
+      summary: Active items for order and indent pickers (FR-016)
+      description: Open to everyone with at least one active assignment. Never returns an inactive item.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: At least two characters of the name or code
+          schema: { type: string, minLength: 2, maxLength: 100 }
+      responses:
+        "200":
+          description: Up to 20 matches, by name
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 20
+                items: { $ref: "#/components/schemas/ItemPick" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /items/import:
+    post:
+      operationId: importItems
+      tags: [items]
+      summary: Create items from a CSV file, all or nothing (FR-018 to FR-022)
+      description: |
+        Permission: `item.import`. The body is the CSV file itself, in UTF-8.
+
+        - The header row holds the field names of `ItemCreate`, except `alternative_item_ids`.
+        - Limits: 10,000 rows and 4 MB.
+        - Any bad row: 422 `IMPORT_FAILED`, nothing is created, and `errors` lists every problem as
+          `{ row, field, reason }`. The header is row 1.
+        - Unusable file (empty, missing or unknown column, too many rows): 422 `IMPORT_FILE_INVALID`.
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: { type: string }
+      responses:
+        "201":
+          description: Every row was created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportResult" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413":
+          description: The file is over 4 MB (`IMPORT_TOO_LARGE`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "415":
+          description: The body is not `text/csv` (`UNSUPPORTED_MEDIA_TYPE`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Nothing was imported
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              example:
+                type: "urn:pms:problem:import-failed"
+                title: Import failed
+                status: 422
+                detail: 3 rows have errors, so nothing was imported.
+                instance: /api/v1/items/import
+                code: IMPORT_FAILED
+                request_id: 5f0c2a9e
+                errors:
+                  - { row: 14, field: schedule, reason: H3 is not a known schedule }
+                  - { row: 37, field: gst_rate, reason: Required }
+                  - { row: 82, field: units_per_purchase_uom, reason: Must be a whole number above zero }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /items/{item_id}:
+    parameters:
+      - { $ref: "#/components/parameters/ItemId" }
+    get:
+      operationId: getItem
+      tags: [items]
+      summary: One item with its alternatives
+      description: "Permission: `item.view`."
+      responses:
+        "200":
+          description: The item
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Item" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: updateItem
+      tags: [items]
+      summary: Change, deactivate or reactivate an item (FR-011, FR-014, FR-056)
+      description: >
+        Permission: `item.manage`. `item_code` and `is_controlled` are not accepted. Deactivate with
+        `is_active: false`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ItemUpdate" }
+      responses:
+        "200":
+          description: The changed item
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Item" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /items/{item_id}/valid-rate-contracts:
+    parameters:
+      - { $ref: "#/components/parameters/ItemId" }
+    get:
+      operationId: listValidRateContracts
+      tags: [rate-contracts]
+      summary: Contracts valid today, lowest landed cost first (FR-031 to FR-033)
+      description: >
+        Permission: `contract.view`. Ties are ordered by lead time, then contract number. Contracts of a
+        deactivated vendor are left out. A vendor on hold or blacklisted is shown with that status.
+      responses:
+        "200":
+          description: All valid contracts for the item
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/RateContract" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /vendors:
+    get:
+      operationId: listVendors
+      tags: [vendors]
+      summary: Search and filter vendors
+      description: "Permission: `vendor.view`. Sorted by legal name."
+      parameters:
+        - { $ref: "#/components/parameters/Search" }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/VendorStatus" }
+        - { $ref: "#/components/parameters/ActiveFilter" }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+      responses:
+        "200":
+          description: One page of vendors
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VendorPage" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createVendor
+      tags: [vendors]
+      summary: Add a vendor (FR-023, FR-024, FR-026)
+      description: >
+        Permission: `vendor.manage`. 409 `DUPLICATE_GSTIN` or `DUPLICATE_PAN` names the existing vendor.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VendorCreate" }
+      responses:
+        "201":
+          description: The new vendor, with its generated code
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Vendor" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: A vendor with this GSTIN or PAN exists
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              example:
+                type: "urn:pms:problem:duplicate-gstin"
+                title: Duplicate GSTIN
+                status: 409
+                detail: VEN-00012 Vendor A Pharma already has this GSTIN. Open that vendor instead.
+                instance: /api/v1/vendors
+                code: DUPLICATE_GSTIN
+                request_id: 5f0c2a9e
+                errors:
+                  - { row: null, field: gstin, reason: Already used by VEN-00012 }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /vendors/{vendor_id}:
+    parameters:
+      - { $ref: "#/components/parameters/VendorId" }
+    get:
+      operationId: getVendor
+      tags: [vendors]
+      summary: One vendor
+      description: "Permission: `vendor.view`."
+      responses:
+        "200":
+          description: The vendor
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Vendor" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: updateVendor
+      tags: [vendors]
+      summary: Change a vendor, its status or its approved items, or deactivate it (FR-025, FR-027, FR-028)
+      description: >
+        Permission: `vendor.manage`. `gstin` and `pan` are read-only: a value that differs from the stored
+        one is refused with 422 `READ_ONLY_FIELD`, and nothing is changed. To correct a mistyped GSTIN,
+        deactivate the vendor and create a new one. Reactivating a vendor whose PAN is now used by another
+        active vendor is refused with 409 `DUPLICATE_PAN`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VendorUpdate" }
+      responses:
+        "200":
+          description: The changed vendor
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Vendor" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422":
+          description: A field is invalid or read-only
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              example:
+                type: "urn:pms:problem:read-only-field"
+                title: Read-only field
+                status: 422
+                detail: >-
+                  GSTIN cannot be changed. Deactivate this vendor and add a new one with the correct GSTIN.
+                instance: /api/v1/vendors/12
+                code: READ_ONLY_FIELD
+                request_id: 5f0c2a9e
+                errors:
+                  - { row: null, field: gstin, reason: Cannot be changed after the vendor is created }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /vendors/{vendor_id}/items:
+    parameters:
+      - { $ref: "#/components/parameters/VendorId" }
+    get:
+      operationId: listVendorItems
+      tags: [vendors]
+      summary: Items the vendor may supply (FR-028)
+      description: "Permission: `vendor.view`. Change the list with PATCH on the vendor."
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+      responses:
+        "200":
+          description: One page of approved items
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemPickPage" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /rate-contracts:
+    get:
+      operationId: listRateContracts
+      tags: [rate-contracts]
+      summary: Search and filter rate contracts
+      description: "Permission: `contract.view`. Sorted by contract number. Includes expired contracts."
+      parameters:
+        - { $ref: "#/components/parameters/Search" }
+        - name: vendor_id
+          in: query
+          schema: { $ref: "#/components/schemas/Id" }
+        - name: item_id
+          in: query
+          schema: { $ref: "#/components/schemas/Id" }
+        - { $ref: "#/components/parameters/ActiveFilter" }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+      responses:
+        "200":
+          description: One page of contracts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RateContractPage" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createRateContract
+      tags: [rate-contracts]
+      summary: Add a rate contract (FR-029, FR-030)
+      description: >
+        Permission: `contract.manage`, held by `pms_admin` only. 409 `DUPLICATE_CONTRACT` when the vendor
+        already has this contract number. 422 when the item is not on the vendor's approved list.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RateContractCreate" }
+      responses:
+        "201":
+          description: The new contract
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RateContract" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /rate-contracts/{contract_id}:
+    parameters:
+      - name: contract_id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Id" }
+    get:
+      operationId: getRateContract
+      tags: [rate-contracts]
+      summary: One rate contract
+      description: "Permission: `contract.view`."
+      responses:
+        "200":
+          description: The contract
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RateContract" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: updateRateContract
+      tags: [rate-contracts]
+      summary: Change, deactivate or reactivate a rate contract (FR-029, FR-030, FR-056)
+      description: >
+        Permission: `contract.manage`, held by `pms_admin` only. Vendor, item and contract number are fixed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RateContractUpdate" }
+      responses:
+        "200":
+          description: The changed contract
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RateContract" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /locations:
+    get:
+      operationId: listLocations
+      tags: [locations]
+      summary: Locations the person may view (FR-034)
+      description: >
+        Permission: `location.view`. Returns only locations where the person holds it. The client builds the
+        tree from `parent_id`.
+      parameters:
+        - { $ref: "#/components/parameters/ActiveFilter" }
+      responses:
+        "200":
+          description: All permitted locations, by code
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Location" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createLocation
+      tags: [locations]
+      summary: Add a location and its quarantine (FR-034 to FR-036)
+      description: >
+        Permission: `location.manage`. The quarantine location is created with it, with the code
+        `{code}-Q`. 409 `DUPLICATE_LOCATION_CODE` when the code is used.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LocationCreate" }
+      responses:
+        "201":
+          description: The new location
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Location" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /locations/{location_id}:
+    parameters:
+      - { $ref: "#/components/parameters/LocationId" }
+    get:
+      operationId: getLocation
+      tags: [locations]
+      summary: One location
+      description: >
+        Permission: `location.view` at this location. Without it the answer is 403, whether or not the
+        location exists.
+      responses:
+        "200":
+          description: The location
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Location" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: updateLocation
+      tags: [locations]
+      summary: Change, deactivate or reactivate a location (FR-035, FR-037, FR-038)
+      description: >
+        Permission: `location.manage`. Code and type are fixed. Deactivating also deactivates the location's
+        own quarantine. 409 `LOCATION_HAS_ACTIVE_CHILDREN` names any other active location under it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LocationUpdate" }
+      responses:
+        "200":
+          description: The changed location
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Location" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /locations/{location_id}/reorder-params:
+    parameters:
+      - { $ref: "#/components/parameters/LocationId" }
+    get:
+      operationId: listReorderParams
+      tags: [locations]
+      summary: Stock levels per item at a location (FR-039)
+      description: "Permission: `location.view` at this location. Sorted by item name."
+      parameters:
+        - { $ref: "#/components/parameters/Search" }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+      responses:
+        "200":
+          description: One page of stock levels
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReorderParamPage" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: updateReorderParams
+      tags: [locations]
+      summary: Set stock levels or overrides for one or more items (FR-039 to FR-041)
+      description: |
+        All changes are stored together or not at all.
+
+        - `location.manage`: every field.
+        - `reorder.override` at this location (pharmacist, Chief Pharmacist): only `override`. Any other
+          field is refused with 403 `FORBIDDEN`, and nothing is changed.
+        - `version` is `null` for an item that has no levels at this location yet.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReorderParamsUpdate" }
+      responses:
+        "200":
+          description: The changed stock levels
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ReorderParam" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /approval-rules:
+    get:
+      operationId: listApprovalRules
+      tags: [approval-rules]
+      summary: The approval matrix, view only (FR-044, FR-048)
+      description: "Permission: `approval_rule.view`. Rules are loaded by setup (decision D-025)."
+      responses:
+        "200":
+          description: All rules, by document type and band
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ApprovalRule" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /approval-rules/resolve:
+    get:
+      operationId: resolveApprovers
+      tags: [approval-rules]
+      summary: Who must approve this document at this amount (FR-045 to FR-047)
+      description: >
+        Permission: `approval_rule.view`. When no rule covers the amount, for example an emergency purchase
+        above 25000.00, the answer is `no_approver_set`, which is never an approval.
+      parameters:
+        - name: document_type
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/DocumentType" }
+        - name: amount
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/Money" }
+      responses:
+        "200":
+          description: The required approver levels, or that none is set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApproverResult" }
+              examples:
+                two_approvers:
+                  value:
+                    status: approvers_required
+                    required_levels: [head_of_finance, medical_superintendent]
+                    is_retrospective: false
+                none:
+                  value: { status: no_approver_set, required_levels: [], is_retrospective: false }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /audit-logs:
+    get:
+      operationId: listAuditLogs
+      tags: [audit]
+      summary: Change history of one record (FR-052, FR-055)
+      description: "Permission: `audit.view`. Newest first. There is no operation that changes an entry."
+      parameters:
+        - name: record_type
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/RecordType" }
+        - name: record_id
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/Id" }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+      responses:
+        "200":
+          description: One page of entries
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditLogPage" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /mock/users:
+    get:
+      operationId: listMockUsers
+      tags: [mock]
+      security: []
+      summary: Fictional users for the mock sign-in screen (feature 001)
+      description: 404 when mock login is not enabled.
+      responses:
+        "200":
+          description: All mock users
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/MockUser" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /actions/indent-approve:
+    post:
+      operationId: approveIndentPlaceholder
+      tags: [actions]
+      description: "Permission: `indent.approve`."
+      responses:
+        "200": { $ref: "#/components/responses/ActionDone" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /actions/dispense-stock:
+    post:
+      operationId: dispenseStockPlaceholder
+      tags: [actions]
+      description: "Permission: `dispense.post`."
+      responses:
+        "200": { $ref: "#/components/responses/ActionDone" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /actions/manage-users:
+    post:
+      operationId: manageUsersPlaceholder
+      tags: [actions]
+      description: "Permission: `users.manage`."
+      responses:
+        "200": { $ref: "#/components/responses/ActionDone" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        default: { $ref: "#/components/responses/Problem" }
+
+components:
+  securitySchemes:
+    Supabase:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Supabase Auth access token, verified on every request.
+    MockUser:
+      type: apiKey
+      in: header
+      name: X-Mock-User-Id
+      description: Accepted only when APP_ENV is `local` or `test` and mock login is enabled.
+
+  parameters:
+    ItemId:
+      name: item_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Id" }
+    VendorId:
+      name: vendor_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Id" }
+    LocationId:
+      name: location_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Id" }
+    Search:
+      name: q
+      in: query
+      description: Part of a name, code or number. Letter case is ignored.
+      schema: { type: string, maxLength: 100 }
+    ActiveFilter:
+      name: active
+      in: query
+      schema: { type: string, enum: [active, inactive, all], default: active }
+    Page:
+      name: page
+      in: query
+      description: A page past the end returns an empty list with the correct total.
+      schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }
+    PageSize:
+      name: page_size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+
+  responses:
+    Problem:
+      description: Any other error, such as 500 `INTERNAL_ERROR` or 503 `DATABASE_UNAVAILABLE`
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unauthenticated:
+      description: No sign-in, or it is expired or invalid (`UNAUTHENTICATED`)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Forbidden:
+      description: The person may not do this here (`FORBIDDEN`), or is not registered (`NOT_REGISTERED`)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: "urn:pms:problem:forbidden"
+            title: Not allowed
+            status: 403
+            detail: You are not assigned to this location. Ask an administrator for access.
+            instance: /api/v1/locations/7/reorder-params
+            code: FORBIDDEN
+            request_id: 5f0c2a9e
+            errors: []
+    NotFound:
+      description: No such record (`NOT_FOUND`)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Conflict:
+      description: The record has changed (`STALE_RECORD`), or a rule named in the operation was broken
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: "urn:pms:problem:stale-record"
+            title: Record has changed
+            status: 409
+            detail: Someone changed this record after you opened it. Reload it, then make your change again.
+            instance: /api/v1/items/412
+            code: STALE_RECORD
+            request_id: 5f0c2a9e
+            errors: []
+    Invalid:
+      description: One or more fields are invalid (`VALIDATION_FAILED`)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: "urn:pms:problem:validation-failed"
+            title: Some fields are invalid
+            status: 422
+            detail: Correct the fields listed and try again.
+            instance: /api/v1/items
+            code: VALIDATION_FAILED
+            request_id: 5f0c2a9e
+            errors:
+              - { row: null, field: gst_rate, reason: Must be from 0 to 100 }
+    ActionDone:
+      description: Placeholder result
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ActionResult" }
+
+  schemas:
+    # ---------- Shared ----------
+    Problem:
+      type: object
+      description: RFC 9457 problem details. `code`, `request_id` and `errors` are extension members.
+      required: [type, title, status, detail, instance, code, request_id, errors]
+      properties:
+        type: { type: string, format: uri, description: "`urn:pms:problem:` and the code in kebab case" }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string, description: What happened and what to do next }
+        instance: { type: string, format: uri-reference }
+        code: { type: string, pattern: "^[A-Z][A-Z0-9_]+$" }
+        request_id: { type: [string, "null"] }
+        errors:
+          type: array
+          description: One entry for each field or row problem. Empty when none applies.
+          items: { $ref: "#/components/schemas/ProblemError" }
+    ProblemError:
+      type: object
+      required: [row, field, reason]
+      properties:
+        row:
+          type: [integer, "null"]
+          minimum: 1
+          description: Line in the imported file, with the header as row 1. `null` outside an import.
+        field: { type: string }
+        reason: { type: string }
+    Id: { type: integer, format: int64, minimum: 1 }
+    Version: { type: integer, minimum: 1, description: The version the client last read }
+    Money: { type: string, pattern: "^[0-9]{1,12}(\\.[0-9]{1,2})?$", examples: ["100000.50"] }
+    Rate: { type: string, pattern: "^[0-9]{1,10}(\\.[0-9]{1,4})?$", examples: ["55.0000"] }
+    Percent: { type: string, pattern: "^(100(\\.0{1,2})?|[0-9]{1,2}(\\.[0-9]{1,2})?)$", examples: ["12.00"] }
+    Quantity: { type: string, pattern: "^[0-9]{1,11}(\\.[0-9]{1,3})?$", examples: ["24.000"] }
+
+    Health:
+      type: object
+      required: [status, database]
+      properties:
+        status: { type: string, enum: [ok, degraded] }
+        database: { type: string, enum: [ok, unreachable, not_configured] }
+
+    # ---------- Enumerations ----------
+    Role:
+      type: string
+      enum:
+        - pms_admin
+        - auditor
+        - chief_pharmacist
+        - pharmacist
+        - store_keeper
+        - store_in_charge
+        - purchase_officer
+        - hod
+        - drug_committee
+        - finance_approver
+        - accounts_payable
+        - qc_officer
+        - second_signatory
+        - nursing_in_charge
+        - staff_nurse
+        - prescriber
+        - billing_desk
+    ApproverLevel:
+      type: string
+      enum:
+        - hod
+        - drug_committee
+        - finance_manager
+        - head_of_finance
+        - medical_superintendent
+        - chief_pharmacist
+        - store_in_charge
+        - internal_audit
+    PermissionCode:
+      type: string
+      enum:
+        - dashboard.view
+        - stock.view
+        - indent.view
+        - indent.approve
+        - dispense.view
+        - dispense.post
+        - users.manage
+        - item.view
+        - item.manage
+        - item.import
+        - vendor.view
+        - vendor.manage
+        - contract.view
+        - contract.manage
+        - location.view
+        - location.manage
+        - reorder.override
+        - person.view
+        - person.manage
+        - approval_rule.view
+        - audit.view
+    LocationType:
+      type: string
+      enum: [central_store, pharmacy, ward, ot, icu, quarantine]
+    StorageZone:
+      type: string
+      enum: [room_temp, cold_chain, controlled_cabinet]
+    ItemCategory:
+      type: string
+      enum: [medicine, iv_fluid, surgical_consumable, implant, reagent, nutrition]
+    FormularyStatus:
+      type: string
+      enum: [formulary, restricted_formulary, non_formulary]
+    Schedule:
+      type: string
+      enum: [otc, h, h1, x, narcotic, psychotropic]
+    StorageCondition:
+      type: string
+      enum: [room_temp, cold_2_8, frozen, protect_light]
+    PackIntegrityRule:
+      type: string
+      enum: [part_pack_allowed, sealed_only]
+    VendorStatus:
+      type: string
+      enum: [active, on_hold, blacklisted]
+    DocumentType:
+      type: string
+      enum:
+        - purchase_requisition
+        - non_formulary_request
+        - purchase_order
+        - emergency_purchase
+        - expiry_write_off
+        - stock_take_variance
+    RecordType:
+      type: string
+      enum:
+        - item
+        - formulary_alternative
+        - vendor
+        - vendor_item
+        - rate_contract
+        - location
+        - reorder_param
+        - approval_rule
+        - user
+        - role_assignment
+
+    # ---------- Access ----------
+    LocationRef:
+      type: object
+      required: [id, code, name, type]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        code: { type: string }
+        name: { type: string }
+        type: { $ref: "#/components/schemas/LocationType" }
+    UserRef:
+      type: object
+      required: [id, display_name]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        display_name: { type: string }
+    MeAssignment:
+      type: object
+      required: [id, role, location, approver_level, permissions]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        role: { $ref: "#/components/schemas/Role" }
+        location:
+          description: "`null` means all locations"
+          oneOf:
+            - { $ref: "#/components/schemas/LocationRef" }
+            - { type: "null" }
+        approver_level:
+          oneOf:
+            - { $ref: "#/components/schemas/ApproverLevel" }
+            - { type: "null" }
+        permissions:
+          type: array
+          items: { $ref: "#/components/schemas/PermissionCode" }
+    Me:
+      type: object
+      required: [user, hospital_id, assignments, locations, permissions]
+      properties:
+        user: { $ref: "#/components/schemas/UserRef" }
+        hospital_id: { type: integer }
+        assignments:
+          type: array
+          items: { $ref: "#/components/schemas/MeAssignment" }
+        locations:
+          type: array
+          description: Active locations the person can choose as their current location
+          items: { $ref: "#/components/schemas/LocationRef" }
+        permissions:
+          type: array
+          description: Every permission held at one or more locations. Use it to show pages, not to allow actions.
+          items: { $ref: "#/components/schemas/PermissionCode" }
+    User:
+      type: object
+      required: [id, display_name, is_active]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        display_name: { type: string }
+        is_active: { type: boolean }
+    UserPage:
+      type: object
+      required: [results, total, page, page_size]
+      properties:
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/User" }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer }
+        page_size: { type: integer }
+    RoleAssignment:
+      type: object
+      required: [id, user, role, location, approver_level, starts_at, ends_at, version]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        user: { $ref: "#/components/schemas/UserRef" }
+        role: { $ref: "#/components/schemas/Role" }
+        location:
+          description: "`null` means all locations"
+          oneOf:
+            - { $ref: "#/components/schemas/LocationRef" }
+            - { type: "null" }
+        approver_level:
+          oneOf:
+            - { $ref: "#/components/schemas/ApproverLevel" }
+            - { type: "null" }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: [string, "null"], format: date-time }
+        version: { $ref: "#/components/schemas/Version" }
+    RoleAssignmentPage:
+      type: object
+      required: [results, total, page, page_size]
+      properties:
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/RoleAssignment" }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer }
+        page_size: { type: integer }
+    RoleAssignmentCreate:
+      type: object
+      additionalProperties: false
+      required: [user_id, role, location_id]
+      properties:
+        user_id: { $ref: "#/components/schemas/Id" }
+        role: { $ref: "#/components/schemas/Role" }
+        location_id:
+          description: >
+            `null` means all locations. Required to be `null` for `pms_admin` and `auditor`. Allowed for
+            `chief_pharmacist`, `purchase_officer`, `finance_approver`, `accounts_payable` and
+            `drug_committee`. Refused for other roles.
+          oneOf:
+            - { $ref: "#/components/schemas/Id" }
+            - { type: "null" }
+        approver_level:
+          oneOf:
+            - { $ref: "#/components/schemas/ApproverLevel" }
+            - { type: "null" }
+        ends_at: { type: [string, "null"], format: date-time }
+    RoleAssignmentUpdate:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version: { $ref: "#/components/schemas/Version" }
+        approver_level:
+          oneOf:
+            - { $ref: "#/components/schemas/ApproverLevel" }
+            - { type: "null" }
+        ends_at:
+          type: [string, "null"]
+          format: date-time
+          description: A future time. Use `end_now` to end the assignment at once.
+        end_now: { type: boolean, const: true, description: Ends the assignment at the server's current time }
+    MockUser:
+      type: object
+      required: [id, display_name, roles]
+      properties:
+        id: { type: string, examples: [user-asha] }
+        display_name: { type: string }
+        roles:
+          type: array
+          items: { $ref: "#/components/schemas/Role" }
+
+    # ---------- Items ----------
+    ItemPick:
+      type: object
+      required: [id, item_code, generic_name, strength, dosage_form, brand_name, issue_uom, is_controlled]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        item_code: { type: string }
+        generic_name: { type: string }
+        strength: { type: string }
+        dosage_form: { type: string }
+        brand_name: { type: [string, "null"] }
+        issue_uom: { type: string }
+        is_controlled: { type: boolean }
+    ItemPickPage:
+      type: object
+      required: [results, total, page, page_size]
+      properties:
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/ItemPick" }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer }
+        page_size: { type: integer }
+    ItemCreate:
+      type: object
+      additionalProperties: false
+      required:
+        - generic_name
+        - strength
+        - dosage_form
+        - category
+        - formulary_status
+        - schedule
+        - storage_condition
+        - purchase_uom
+        - units_per_purchase_uom
+        - issue_uom
+        - hsn_code
+        - gst_rate
+      properties:
+        generic_name: { type: string, minLength: 1, maxLength: 200 }
+        strength: { type: string, minLength: 1, maxLength: 100, description: '"Not applicable" is allowed' }
+        dosage_form: { type: string, minLength: 1, maxLength: 100, description: '"Not applicable" is allowed' }
+        brand_name: { type: [string, "null"], maxLength: 200 }
+        manufacturer: { type: [string, "null"], maxLength: 200 }
+        category: { $ref: "#/components/schemas/ItemCategory" }
+        therapeutic_class: { type: [string, "null"], maxLength: 200 }
+        formulary_status: { $ref: "#/components/schemas/FormularyStatus" }
+        schedule: { $ref: "#/components/schemas/Schedule" }
+        is_high_alert: { type: boolean, default: false }
+        is_lasa: { type: boolean, default: false }
+        storage_condition: { $ref: "#/components/schemas/StorageCondition" }
+        purchase_uom: { type: string, minLength: 1, maxLength: 50 }
+        units_per_purchase_uom: { type: integer, minimum: 1, description: Issue units in one purchase unit }
+        issue_uom: { type: string, minLength: 1, maxLength: 50 }
+        pack_integrity_rule:
+          oneOf:
+            - { $ref: "#/components/schemas/PackIntegrityRule" }
+            - { type: "null" }
+        hsn_code: { type: string, pattern: "^([0-9]{4}|[0-9]{6}|[0-9]{8})$" }
+        gst_rate: { $ref: "#/components/schemas/Percent" }
+        mrp_per_pack:
+          oneOf:
+            - { $ref: "#/components/schemas/Money" }
+            - { type: "null" }
+        pricing_basis: { type: [string, "null"], maxLength: 200 }
+        min_shelf_life_percent:
+          allOf: [{ $ref: "#/components/schemas/Percent" }]
+          default: "75"
+        min_shelf_life_months: { type: integer, minimum: 0, default: 12 }
+        is_vendor_returnable: { type: boolean, default: false }
+        vendor_return_window_days:
+          type: [integer, "null"]
+          minimum: 1
+          description: Required when `is_vendor_returnable` is true
+        is_active: { type: boolean, default: true }
+        alternative_item_ids:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          description: Only for a non-formulary item (FR-014)
+          items: { $ref: "#/components/schemas/Id" }
+    ItemUpdate:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version: { $ref: "#/components/schemas/Version" }
+        generic_name: { type: string, minLength: 1, maxLength: 200 }
+        strength: { type: string, minLength: 1, maxLength: 100 }
+        dosage_form: { type: string, minLength: 1, maxLength: 100 }
+        brand_name: { type: [string, "null"], maxLength: 200 }
+        manufacturer: { type: [string, "null"], maxLength: 200 }
+        category: { $ref: "#/components/schemas/ItemCategory" }
+        therapeutic_class: { type: [string, "null"], maxLength: 200 }
+        formulary_status: { $ref: "#/components/schemas/FormularyStatus" }
+        schedule: { $ref: "#/components/schemas/Schedule" }
+        is_high_alert: { type: boolean }
+        is_lasa: { type: boolean }
+        storage_condition: { $ref: "#/components/schemas/StorageCondition" }
+        purchase_uom: { type: string, minLength: 1, maxLength: 50 }
+        units_per_purchase_uom: { type: integer, minimum: 1 }
+        issue_uom: { type: string, minLength: 1, maxLength: 50 }
+        pack_integrity_rule:
+          oneOf:
+            - { $ref: "#/components/schemas/PackIntegrityRule" }
+            - { type: "null" }
+        hsn_code: { type: string, pattern: "^([0-9]{4}|[0-9]{6}|[0-9]{8})$" }
+        gst_rate: { $ref: "#/components/schemas/Percent" }
+        mrp_per_pack:
+          oneOf:
+            - { $ref: "#/components/schemas/Money" }
+            - { type: "null" }
+        pricing_basis: { type: [string, "null"], maxLength: 200 }
+        min_shelf_life_percent: { $ref: "#/components/schemas/Percent" }
+        min_shelf_life_months: { type: integer, minimum: 0 }
+        is_vendor_returnable: { type: boolean }
+        vendor_return_window_days: { type: [integer, "null"], minimum: 1 }
+        is_active: { type: boolean }
+        alternative_item_ids:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          description: The full list. Alternatives left out are unlinked.
+          items: { $ref: "#/components/schemas/Id" }
+    Item:
+      type: object
+      required:
+        - id
+        - item_code
+        - generic_name
+        - strength
+        - dosage_form
+        - brand_name
+        - manufacturer
+        - category
+        - therapeutic_class
+        - formulary_status
+        - schedule
+        - is_controlled
+        - is_high_alert
+        - is_lasa
+        - storage_condition
+        - purchase_uom
+        - units_per_purchase_uom
+        - issue_uom
+        - pack_integrity_rule
+        - hsn_code
+        - gst_rate
+        - mrp_per_pack
+        - pricing_basis
+        - min_shelf_life_percent
+        - min_shelf_life_months
+        - is_vendor_returnable
+        - vendor_return_window_days
+        - is_active
+        - alternatives
+        - version
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        item_code: { type: string, readOnly: true, examples: [ITM-00412] }
+        generic_name: { type: string }
+        strength: { type: string }
+        dosage_form: { type: string }
+        brand_name: { type: [string, "null"] }
+        manufacturer: { type: [string, "null"] }
+        category: { $ref: "#/components/schemas/ItemCategory" }
+        therapeutic_class: { type: [string, "null"] }
+        formulary_status: { $ref: "#/components/schemas/FormularyStatus" }
+        schedule: { $ref: "#/components/schemas/Schedule" }
+        is_controlled:
+          type: boolean
+          readOnly: true
+          description: True when the schedule is `narcotic`, `psychotropic` or `x` (ADR 7)
+        is_high_alert: { type: boolean }
+        is_lasa: { type: boolean }
+        storage_condition: { $ref: "#/components/schemas/StorageCondition" }
+        purchase_uom: { type: string }
+        units_per_purchase_uom: { type: integer }
+        issue_uom: { type: string }
+        pack_integrity_rule:
+          oneOf:
+            - { $ref: "#/components/schemas/PackIntegrityRule" }
+            - { type: "null" }
+        hsn_code: { type: string }
+        gst_rate: { $ref: "#/components/schemas/Percent" }
+        mrp_per_pack:
+          oneOf:
+            - { $ref: "#/components/schemas/Money" }
+            - { type: "null" }
+        pricing_basis: { type: [string, "null"] }
+        min_shelf_life_percent: { $ref: "#/components/schemas/Percent" }
+        min_shelf_life_months: { type: integer }
+        is_vendor_returnable: { type: boolean }
+        vendor_return_window_days: { type: [integer, "null"] }
+        is_active: { type: boolean }
+        alternatives:
+          type: array
+          description: Linked items that are active and on the formulary
+          items: { $ref: "#/components/schemas/ItemPick" }
+        version: { $ref: "#/components/schemas/Version" }
+    ItemSummary:
+      type: object
+      required:
+        - id
+        - item_code
+        - generic_name
+        - strength
+        - dosage_form
+        - brand_name
+        - schedule
+        - is_controlled
+        - formulary_status
+        - is_active
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        item_code: { type: string }
+        generic_name: { type: string }
+        strength: { type: string }
+        dosage_form: { type: string }
+        brand_name: { type: [string, "null"] }
+        schedule: { $ref: "#/components/schemas/Schedule" }
+        is_controlled: { type: boolean }
+        formulary_status: { $ref: "#/components/schemas/FormularyStatus" }
+        is_active: { type: boolean }
+    ItemPage:
+      type: object
+      required: [results, total, page, page_size]
+      properties:
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/ItemSummary" }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer }
+        page_size: { type: integer }
+    ImportResult:
+      type: object
+      required: [created]
+      properties:
+        created: { type: integer, minimum: 1, description: Number of items created }
+
+    # ---------- Vendors ----------
+    DrugLicence:
+      type: object
+      additionalProperties: false
+      required: [number, expires_on]
+      properties:
+        number: { type: string, minLength: 1, maxLength: 50 }
+        expires_on: { type: string, format: date }
+    VendorContact:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        phone: { type: [string, "null"], maxLength: 20 }
+        email: { type: [string, "null"], format: email }
+    Gstin:
+      type: string
+      pattern: "^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$"
+      description: Stored in capitals without spaces. The server also checks the check digit and the PAN inside it.
+      examples: [33AAACV1234A1Z6]
+    Pan: { type: string, pattern: "^[A-Z]{5}[0-9]{4}[A-Z]$", examples: [AAACV1234A] }
+    PaymentTermsFrom: { type: string, enum: [grn_date, invoice_date] }
+    ReturnSettlement: { type: string, enum: [credit, replacement] }
+    VendorCreate:
+      type: object
+      additionalProperties: false
+      required:
+        - legal_name
+        - gstin
+        - pan
+        - drug_licences
+        - address
+        - contacts
+        - notice_email
+        - payment_terms_days
+        - payment_terms_from
+      properties:
+        legal_name: { type: string, minLength: 1, maxLength: 200 }
+        trade_name: { type: [string, "null"], maxLength: 200 }
+        gstin: { $ref: "#/components/schemas/Gstin" }
+        pan: { $ref: "#/components/schemas/Pan" }
+        drug_licences:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { $ref: "#/components/schemas/DrugLicence" }
+        address: { type: string, minLength: 1, maxLength: 500 }
+        contacts:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { $ref: "#/components/schemas/VendorContact" }
+        notice_email: { type: string, format: email, description: For purchase orders and recall notices }
+        payment_terms_days: { type: integer, minimum: 0, maximum: 365 }
+        payment_terms_from: { $ref: "#/components/schemas/PaymentTermsFrom" }
+        return_window_days: { type: [integer, "null"], minimum: 1 }
+        return_settlement:
+          oneOf:
+            - { $ref: "#/components/schemas/ReturnSettlement" }
+            - { type: "null" }
+        status:
+          allOf: [{ $ref: "#/components/schemas/VendorStatus" }]
+          default: active
+        approved_item_ids:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/Id" }
+    VendorUpdate:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version: { $ref: "#/components/schemas/Version" }
+        gstin:
+          allOf: [{ $ref: "#/components/schemas/Gstin" }]
+          description: Read-only. Refused with `READ_ONLY_FIELD` when it differs from the stored value.
+        pan:
+          allOf: [{ $ref: "#/components/schemas/Pan" }]
+          description: Read-only. Refused with `READ_ONLY_FIELD` when it differs from the stored value.
+        legal_name: { type: string, minLength: 1, maxLength: 200 }
+        trade_name: { type: [string, "null"], maxLength: 200 }
+        drug_licences:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { $ref: "#/components/schemas/DrugLicence" }
+        address: { type: string, minLength: 1, maxLength: 500 }
+        contacts:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { $ref: "#/components/schemas/VendorContact" }
+        notice_email: { type: string, format: email }
+        payment_terms_days: { type: integer, minimum: 0, maximum: 365 }
+        payment_terms_from: { $ref: "#/components/schemas/PaymentTermsFrom" }
+        return_window_days: { type: [integer, "null"], minimum: 1 }
+        return_settlement:
+          oneOf:
+            - { $ref: "#/components/schemas/ReturnSettlement" }
+            - { type: "null" }
+        status: { $ref: "#/components/schemas/VendorStatus" }
+        is_active: { type: boolean, description: False deactivates the record }
+        add_item_ids:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/Id" }
+        remove_item_ids:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/Id" }
+    Vendor:
+      type: object
+      required:
+        - id
+        - vendor_code
+        - legal_name
+        - trade_name
+        - gstin
+        - pan
+        - drug_licences
+        - address
+        - contacts
+        - notice_email
+        - payment_terms_days
+        - payment_terms_from
+        - return_window_days
+        - return_settlement
+        - status
+        - is_active
+        - approved_item_count
+        - version
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        vendor_code: { type: string, readOnly: true, examples: [VEN-00012] }
+        legal_name: { type: string }
+        trade_name: { type: [string, "null"] }
+        gstin: { $ref: "#/components/schemas/Gstin" }
+        pan: { $ref: "#/components/schemas/Pan" }
+        drug_licences:
+          type: array
+          items: { $ref: "#/components/schemas/DrugLicence" }
+        address: { type: string }
+        contacts:
+          type: array
+          items: { $ref: "#/components/schemas/VendorContact" }
+        notice_email: { type: string, format: email }
+        payment_terms_days: { type: integer }
+        payment_terms_from: { $ref: "#/components/schemas/PaymentTermsFrom" }
+        return_window_days: { type: [integer, "null"] }
+        return_settlement:
+          oneOf:
+            - { $ref: "#/components/schemas/ReturnSettlement" }
+            - { type: "null" }
+        status: { $ref: "#/components/schemas/VendorStatus" }
+        is_active: { type: boolean }
+        approved_item_count: { type: integer, minimum: 0 }
+        version: { $ref: "#/components/schemas/Version" }
+    VendorSummary:
+      type: object
+      required: [id, vendor_code, legal_name, gstin, status, is_active, next_licence_expiry]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        vendor_code: { type: string }
+        legal_name: { type: string }
+        gstin: { $ref: "#/components/schemas/Gstin" }
+        status: { $ref: "#/components/schemas/VendorStatus" }
+        is_active: { type: boolean }
+        next_licence_expiry: { type: string, format: date }
+    VendorPage:
+      type: object
+      required: [results, total, page, page_size]
+      properties:
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/VendorSummary" }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer }
+        page_size: { type: integer }
+
+    # ---------- Rate contracts ----------
+    RateContractCreate:
+      type: object
+      additionalProperties: false
+      required:
+        - contract_number
+        - vendor_id
+        - item_id
+        - units_per_pack
+        - valid_from
+        - valid_to
+        - base_rate
+        - gst_percent
+        - min_order_packs
+        - max_order_packs
+        - lead_time_days
+        - ceiling_value
+      properties:
+        contract_number: { type: string, minLength: 1, maxLength: 50 }
+        vendor_id: { $ref: "#/components/schemas/Id" }
+        item_id: { $ref: "#/components/schemas/Id" }
+        units_per_pack: { type: integer, minimum: 1, description: Issue units in one pack }
+        valid_from: { type: string, format: date }
+        valid_to: { type: string, format: date }
+        base_rate: { $ref: "#/components/schemas/Rate" }
+        discount_percent:
+          allOf: [{ $ref: "#/components/schemas/Percent" }]
+          default: "0"
+        gst_percent: { $ref: "#/components/schemas/Percent" }
+        min_order_packs: { $ref: "#/components/schemas/Quantity" }
+        max_order_packs: { $ref: "#/components/schemas/Quantity" }
+        lead_time_days: { type: integer, minimum: 0 }
+        ceiling_value: { $ref: "#/components/schemas/Money" }
+        is_active: { type: boolean, default: true }
+    RateContractUpdate:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version: { $ref: "#/components/schemas/Version" }
+        units_per_pack: { type: integer, minimum: 1 }
+        valid_from: { type: string, format: date }
+        valid_to: { type: string, format: date }
+        base_rate: { $ref: "#/components/schemas/Rate" }
+        discount_percent: { $ref: "#/components/schemas/Percent" }
+        gst_percent: { $ref: "#/components/schemas/Percent" }
+        min_order_packs: { $ref: "#/components/schemas/Quantity" }
+        max_order_packs: { $ref: "#/components/schemas/Quantity" }
+        lead_time_days: { type: integer, minimum: 0 }
+        ceiling_value: { $ref: "#/components/schemas/Money" }
+        is_active: { type: boolean }
+    VendorRef:
+      type: object
+      required: [id, vendor_code, legal_name, status]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        vendor_code: { type: string }
+        legal_name: { type: string }
+        status: { $ref: "#/components/schemas/VendorStatus" }
+    RateContract:
+      type: object
+      required:
+        - id
+        - contract_number
+        - vendor
+        - item
+        - units_per_pack
+        - valid_from
+        - valid_to
+        - base_rate
+        - discount_percent
+        - gst_percent
+        - landed_cost_per_issue_unit
+        - min_order_packs
+        - max_order_packs
+        - lead_time_days
+        - ceiling_value
+        - is_active
+        - is_valid_today
+        - version
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        contract_number: { type: string }
+        vendor: { $ref: "#/components/schemas/VendorRef" }
+        item: { $ref: "#/components/schemas/ItemPick" }
+        units_per_pack: { type: integer }
+        valid_from: { type: string, format: date }
+        valid_to: { type: string, format: date }
+        base_rate: { $ref: "#/components/schemas/Rate" }
+        discount_percent: { $ref: "#/components/schemas/Percent" }
+        gst_percent: { $ref: "#/components/schemas/Percent" }
+        landed_cost_per_issue_unit:
+          allOf: [{ $ref: "#/components/schemas/Rate" }]
+          readOnly: true
+          description: Rounded to 4 decimals for display. Ordering uses the unrounded value.
+          examples: ["0.6048"]
+        min_order_packs: { $ref: "#/components/schemas/Quantity" }
+        max_order_packs: { $ref: "#/components/schemas/Quantity" }
+        lead_time_days: { type: integer }
+        ceiling_value: { $ref: "#/components/schemas/Money" }
+        is_active: { type: boolean }
+        is_valid_today: { type: boolean, readOnly: true }
+        version: { $ref: "#/components/schemas/Version" }
+    RateContractPage:
+      type: object
+      required: [results, total, page, page_size]
+      properties:
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/RateContract" }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer }
+        page_size: { type: integer }
+
+    # ---------- Locations ----------
+    LocationCreate:
+      type: object
+      additionalProperties: false
+      required: [code, name, type, parent_id]
+      properties:
+        code:
+          type: string
+          pattern: "^[A-Z0-9][A-Z0-9-]{0,9}$"
+          description: Part of document numbers. Cannot be changed later.
+          examples: [ICU2]
+        name: { type: string, minLength: 1, maxLength: 200 }
+        type:
+          type: string
+          enum: [central_store, pharmacy, ward, ot, icu]
+          description: A quarantine is created with its store, never on its own
+        parent_id:
+          description: "`null` only for a central store"
+          oneOf:
+            - { $ref: "#/components/schemas/Id" }
+            - { type: "null" }
+        cost_centre: { type: [string, "null"], maxLength: 50 }
+        storage_zones:
+          type: array
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/StorageZone" }
+    LocationUpdate:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version: { $ref: "#/components/schemas/Version" }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        parent_id: { $ref: "#/components/schemas/Id" }
+        cost_centre: { type: [string, "null"], maxLength: 50 }
+        storage_zones:
+          type: array
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/StorageZone" }
+        is_active: { type: boolean }
+    Location:
+      type: object
+      required:
+        - id
+        - code
+        - name
+        - type
+        - parent_id
+        - cost_centre
+        - storage_zones
+        - is_active
+        - version
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        code: { type: string }
+        name: { type: string }
+        type: { $ref: "#/components/schemas/LocationType" }
+        parent_id:
+          oneOf:
+            - { $ref: "#/components/schemas/Id" }
+            - { type: "null" }
+        cost_centre: { type: [string, "null"] }
+        storage_zones:
+          type: array
+          items: { $ref: "#/components/schemas/StorageZone" }
+        is_active: { type: boolean }
+        version: { $ref: "#/components/schemas/Version" }
+    ReorderOverride:
+      type: object
+      additionalProperties: false
+      required: [value, reason, until]
+      properties:
+        value: { $ref: "#/components/schemas/Quantity" }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        until: { type: string, format: date, description: Last day it applies. Today or later when it is set. }
+    NullableQuantity:
+      oneOf:
+        - { $ref: "#/components/schemas/Quantity" }
+        - { type: "null" }
+    AbcClass: { type: string, enum: [A, B, C] }
+    VedClass: { type: string, enum: [vital, essential, desirable] }
+    ReorderParam:
+      type: object
+      description: Quantities are in issue units.
+      required:
+        - item
+        - reorder_level
+        - safety_stock
+        - max_stock_level
+        - par_level
+        - abc_class
+        - ved_class
+        - override
+        - effective_reorder_level
+        - version
+      properties:
+        item: { $ref: "#/components/schemas/ItemPick" }
+        reorder_level: { $ref: "#/components/schemas/NullableQuantity" }
+        safety_stock: { $ref: "#/components/schemas/NullableQuantity" }
+        max_stock_level: { $ref: "#/components/schemas/NullableQuantity" }
+        par_level: { $ref: "#/components/schemas/NullableQuantity" }
+        abc_class:
+          oneOf:
+            - { $ref: "#/components/schemas/AbcClass" }
+            - { type: "null" }
+        ved_class:
+          oneOf:
+            - { $ref: "#/components/schemas/VedClass" }
+            - { type: "null" }
+        override:
+          oneOf:
+            - { $ref: "#/components/schemas/ReorderOverride" }
+            - { type: "null" }
+        effective_reorder_level:
+          allOf: [{ $ref: "#/components/schemas/NullableQuantity" }]
+          readOnly: true
+          description: The override until the end of its last day, then `reorder_level`
+        version: { $ref: "#/components/schemas/Version" }
+    ReorderParamChange:
+      type: object
+      additionalProperties: false
+      required: [item_id, version]
+      properties:
+        item_id: { $ref: "#/components/schemas/Id" }
+        version:
+          description: "`null` when the item has no levels at this location yet"
+          oneOf:
+            - { $ref: "#/components/schemas/Version" }
+            - { type: "null" }
+        reorder_level: { $ref: "#/components/schemas/NullableQuantity" }
+        safety_stock: { $ref: "#/components/schemas/NullableQuantity" }
+        max_stock_level: { $ref: "#/components/schemas/NullableQuantity" }
+        par_level: { $ref: "#/components/schemas/NullableQuantity" }
+        abc_class:
+          oneOf:
+            - { $ref: "#/components/schemas/AbcClass" }
+            - { type: "null" }
+        ved_class:
+          oneOf:
+            - { $ref: "#/components/schemas/VedClass" }
+            - { type: "null" }
+        override:
+          description: "`null` removes the override"
+          oneOf:
+            - { $ref: "#/components/schemas/ReorderOverride" }
+            - { type: "null" }
+    ReorderParamsUpdate:
+      type: object
+      additionalProperties: false
+      required: [changes]
+      properties:
+        changes:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: "#/components/schemas/ReorderParamChange" }
+    ReorderParamPage:
+      type: object
+      required: [results, total, page, page_size]
+      properties:
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/ReorderParam" }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer }
+        page_size: { type: integer }
+
+    # ---------- Approval rules ----------
+    ApprovalRule:
+      type: object
+      required: [id, document_type, measured_per, above_amount, up_to_amount, required_levels, is_retrospective]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        document_type: { $ref: "#/components/schemas/DocumentType" }
+        measured_per: { type: string, enum: [document, event, batch, item] }
+        above_amount: { $ref: "#/components/schemas/Money" }
+        up_to_amount:
+          description: Included in the band. `null` means no upper limit.
+          oneOf:
+            - { $ref: "#/components/schemas/Money" }
+            - { type: "null" }
+        required_levels:
+          type: array
+          minItems: 1
+          description: Every level listed must approve
+          items: { $ref: "#/components/schemas/ApproverLevel" }
+        is_retrospective: { type: boolean, description: Approval comes after the event }
+    ApproverResult:
+      type: object
+      required: [status, required_levels, is_retrospective]
+      properties:
+        status: { type: string, enum: [approvers_required, no_approver_set] }
+        required_levels:
+          type: array
+          items: { $ref: "#/components/schemas/ApproverLevel" }
+        is_retrospective: { type: boolean }
+
+    # ---------- Audit ----------
+    AuditLog:
+      type: object
+      required:
+        - id
+        - occurred_at
+        - actor
+        - actor_role
+        - actor_location
+        - device
+        - action
+        - record_type
+        - record_id
+        - field
+        - old_value
+        - new_value
+        - reason
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        occurred_at: { type: string, format: date-time }
+        actor: { type: string, description: Name of the person, or `setup` for the setup script }
+        actor_role:
+          oneOf:
+            - { $ref: "#/components/schemas/Role" }
+            - { type: "null" }
+        actor_location:
+          description: "`null` when the role covers all locations"
+          oneOf:
+            - { $ref: "#/components/schemas/LocationRef" }
+            - { type: "null" }
+        device: { type: [string, "null"] }
+        action: { type: string, enum: [create, change, deactivate, reactivate, end, refused] }
+        record_type: { $ref: "#/components/schemas/RecordType" }
+        record_id:
+          oneOf:
+            - { $ref: "#/components/schemas/Id" }
+            - { type: "null" }
+        field: { type: [string, "null"], description: "`null` for `create`, where `new_value` is the whole record" }
+        old_value: { description: Any JSON value }
+        new_value: { description: Any JSON value }
+        reason: { type: [string, "null"] }
+    AuditLogPage:
+      type: object
+      required: [results, total, page, page_size]
+      properties:
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/AuditLog" }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer }
+        page_size: { type: integer }
+
+    ActionResult:
+      type: object
+      required: [action, status, message]
+      properties:
+        action: { type: string }
+        status: { type: string, enum: [not_implemented] }
+        message: { type: string }
